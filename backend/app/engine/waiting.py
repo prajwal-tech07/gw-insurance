@@ -90,6 +90,14 @@ def check_waiting(terms: PolicyTerms, admission: date, diagnosis: str = "",
         elif not hits:
             out.append(WaitingStatus(name="Specific disease waiting period", period=period, status="not_applicable",
                                      explanation="The diagnosis is not on the policy's specific-disease list."))
+        elif is_accident:
+            accident_rule = rule_for("accident_waiting", admission)
+            out.append(WaitingStatus(
+                name=f"Specific disease waiting period ({hits[0]})", period=period, status="not_applicable",
+                rule_ids=[accident_rule.id] if accident_rule else [],
+                explanation=(f"'{hits[0]}' is on the waiting list, but this treatment is needed because of an accident. "
+                             "Standard policy wordings do not apply the specific-disease waiting period to accidents; "
+                             "check your policy's exclusions.")))
         elif start is None:
             out.append(WaitingStatus(name=f"Specific disease waiting period ({hits[0]})", period=period,
                                      status="unknown", explanation="Add the date your cover first started to check this."))

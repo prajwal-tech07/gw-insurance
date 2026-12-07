@@ -87,15 +87,46 @@ def test_optimizer_super_top_up_deductible_met_by_base_policy():
 
 def test_optimizer_second_policy_pays_disallowed_amount_under_its_own_terms():
     # Policy A has a room-rent limit (pays 118,333.33 of 134,800). Policy B has no room limit
-    # but a 10% co-pay, so it settles the unpaid 16,466.67 at 90% of its own admissible share.
+    # but a 10% co-pay. B settles only what A cut and B itself admits: the room, nursing, surgeon
+    # and OT cuts (15,666.67), not the 800 of List I/II items, then applies its co-pay.
     a = PolicyForClaim(label="A", terms=policy())
     b = PolicyForClaim(label="B", terms=policy(room_rent=RoomLimit(), copay_percent=10))
     r = optimize(OptimizeInput(policies=[a, b], claim=claim()))
     ab = next(o for o in r.all_orders if o.order == ["A", "B"])
-    b_share = (134_800 - 800) * 0.9 / 134_800  # B skips the 800 of List I/II items, then 10% co-pay
     assert ab.payouts[0].pays == pytest.approx(118_333.33, abs=0.01)
-    assert ab.payouts[1].pays == pytest.approx(16_466.67 * b_share, abs=0.01)
-    assert ab.total_paid <= 134_800
+    assert ab.payouts[1].pays == pytest.approx(15_666.67 * 0.9, abs=0.01)
+    assert ab.out_of_pocket == pytest.approx(134_800 - 118_333.33 - 14_100, abs=0.01)
+    ba = next(o for o in r.all_orders if o.order == ["B", "A"])
+    assert ba.payouts[0].pays == pytest.approx(134_000 * 0.9, abs=0.01)  # B: 134,000 admissible, 10% co-pay
+    # A then settles B's 10% co-pay share of each line: every part is within A's own limit for that line.
+    assert ba.payouts[1].pays == pytest.approx(13_400, abs=0.01)
+    assert ba.out_of_pocket == pytest.approx(800, abs=0.01)  # only the List I/II items, which neither pays
+    assert r.best.order == ["B", "A"]
+
+
+def test_optimizer_later_policy_never_pays_items_it_excludes():
+    # 30,000 of List I gloves: neither policy pays them, so together they must not either.
+    items = [BillItem(description="Surgeon fees", amount=150_000), BillItem(description="Pharmacy charges", amount=120_000),
+             BillItem(description="Gloves sterile", amount=30_000)]
+    group = PolicyForClaim(label="Group", terms=policy(policy_kind="group", sum_insured=100_000, room_rent=RoomLimit()))
+    personal = PolicyForClaim(label="Personal", terms=policy(sum_insured=500_000, room_rent=RoomLimit()))
+    r = optimize(OptimizeInput(policies=[group, personal], claim=claim(items=items, room_days=0)))
+    for order in r.all_orders:
+        assert order.total_paid == pytest.approx(270_000, abs=0.01)
+        assert order.out_of_pocket == pytest.approx(30_000, abs=0.01)
+    assert r.best.order == ["Group", "Personal"]
+    assert [p.pays for p in r.best.payouts] == [100_000, 170_000]
+
+
+def test_optimizer_uses_each_policys_category_rent_and_the_hospital_discount():
+    items = [BillItem(description="Room rent deluxe", amount=30_000), BillItem(description="Surgeon fees", amount=60_000)]
+    cat = PolicyForClaim(label="Category", eligible_category_rent_per_day=5_000,
+                         terms=policy(room_rent=RoomLimit(kind="category", category="single private room")))
+    r = optimize(OptimizeInput(policies=[cat], claim=claim(items=items, room_days=3, hospital_discount=9_000)))
+    assert r.total_billed == 81_000
+    # Tariff 10,000/day vs 5,000 eligible: room paid up to 15,000, surgeon (54,000 after discount) at 50%.
+    assert r.best.payouts[0].pays == pytest.approx(15_000 + 27_000, abs=0.01)
+    assert any("discount" in line for line in r.explanation)
 
 
 def test_optimizer_rejects_duplicate_names():

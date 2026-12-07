@@ -1,25 +1,23 @@
 """Several policies, one hospital bill: which order to claim in.
 
-Each policy's admissible amount A on the whole bill is worked out by the claim
-calculator under its own terms. Policies are then claimed in order. The amount still
-unpaid (above a policy's deductible) is claimed under the next policy, which settles
-it under its own terms, i.e. pays its share A/bill of it, never more than A minus its
-deductible, nor more than the cover it has left (IRDAI: the disallowed amount can be
-claimed under another policy). Every order is tried (at most 5! = 120) and ranked by
-your out-of-pocket cost, then the bonus you lose.
+Each policy works out, line by line under its own terms, what it would pay for each
+bill line (waiting periods, IRDAI lists, room-rent and ICU limits). Policies are then
+claimed in order. Each one settles only the part of each line that is still unpaid and
+that it admits itself, then applies its own sub-limit, deductible, co-pay and cover left
+(IRDAI: the disallowed amount can be claimed under another policy, which settles it under
+its own terms). So a later policy never pays for an item it would not pay for itself,
+such as a List I item. A top-up's deductible counts what earlier policies paid.
+
+Every order is tried (at most 5! = 120) and ranked by your out-of-pocket cost, then the
+bonus you lose.
 """
 
 from itertools import permutations
 
-from app.engine.calculator import calculate_claim, rupees
+from app.engine.calculator import LineLevel, claim_level, line_level, rupees
 from app.models import ClaimInput, OptimizeInput, OptimizeResult, OrderResult, PolicyForClaim, PolicyPayout
 
-
-def _admissible(p: PolicyForClaim, claim: ClaimInput) -> float:
-    """What this policy would pay on the whole bill, before its deductible and cover limit."""
-    terms = p.terms.model_copy(update={"deductible": 0.0, "cumulative_bonus_amount": 1e12})
-    result = calculate_claim(terms, claim.model_copy(update={"si_already_used": 0.0, "deductible_already_met": 0.0}))
-    return 0.0 if result.blocked else result.payable_if_covered
+TOP_UPS = ("top_up", "super_top_up")
 
 
 def _deductible(p: PolicyForClaim) -> float:
@@ -32,15 +30,34 @@ def _cover_left(p: PolicyForClaim) -> float:
     return max(0.0, p.terms.sum_insured + p.terms.cumulative_bonus_amount - p.si_already_used)
 
 
-def _run(order: tuple[PolicyForClaim, ...], admissible: dict[str, float], total: float) -> OrderResult:
+def _claim_for(p: PolicyForClaim, claim: ClaimInput) -> ClaimInput:
+    update = {"si_already_used": p.si_already_used, "deductible_already_met": p.deductible_already_met}
+    if p.eligible_category_rent_per_day is not None:
+        update["eligible_category_rent_per_day"] = p.eligible_category_rent_per_day
+    return claim.model_copy(update=update)
+
+
+def _run(order: tuple[PolicyForClaim, ...], levels: dict[str, LineLevel], claims: dict[str, ClaimInput],
+         lines_net: list[float]) -> OrderResult:
+    total = sum(lines_net)
+    residual = list(lines_net)
     paid = 0.0
     payouts = []
     for p in order:
-        full = admissible[p.label]
-        deductible = _deductible(p)
-        unpaid_above_deductible = total - max(paid, deductible)
-        share = full / total if total > 0 else 0.0
-        pays = max(0.0, min(full - deductible, unpaid_above_deductible * share, _cover_left(p), total - paid))
+        lv = levels[p.label]
+        pays = 0.0
+        if not lv.blocked:
+            settle = [min(line.payable, left) for line, left in zip(lv.lines, residual)]
+            settled = sum(settle)
+            if settled > 0:
+                deductible = _deductible(p)
+                if p.terms.policy_kind in TOP_UPS:
+                    deductible = max(0.0, deductible - paid)  # earlier payments count towards a top-up's deductible
+                pays = claim_level(p.terms, claims[p.label], settled, [], [],
+                                   deductible=deductible, available=_cover_left(p))
+                pays = max(0.0, min(pays, total - paid))
+                share = pays / settled
+                residual = [left - s * share for left, s in zip(residual, settle)]
         paid += pays
         lost = p.terms.no_claim_bonus_at_risk if pays > 0 and p.terms.policy_kind != "group" else 0.0
         payouts.append(PolicyPayout(label=p.label, pays=round(pays, 2), bonus_lost=lost))
@@ -52,8 +69,11 @@ def optimize(inp: OptimizeInput) -> OptimizeResult:
     labels = [p.label for p in inp.policies]
     if len(set(labels)) != len(labels):
         raise ValueError("Give each policy a different name.")
-    total = sum(i.amount for i in inp.claim.items)
-    admissible = {p.label: _admissible(p, inp.claim) for p in inp.policies}
+    claims = {p.label: _claim_for(p, inp.claim) for p in inp.policies}
+    levels = {p.label: line_level(p.terms, claims[p.label]) for p in inp.policies}
+    first = levels[inp.policies[0].label]
+    lines_net = [line.net for line in first.lines]  # the same for every policy
+    total = sum(lines_net)
 
     by_label = {p.label: p for p in inp.policies}
 
@@ -64,11 +84,14 @@ def optimize(inp: OptimizeInput) -> OptimizeResult:
         top_ups_last = -sum(i * _deductible(by_label[label]) for i, label in enumerate(r.order))
         return (r.out_of_pocket, r.bonus_lost, groups_first, top_ups_last)
 
-    results = sorted((_run(order, admissible, total) for order in permutations(inp.policies)), key=rank)
+    results = sorted((_run(order, levels, claims, lines_net) for order in permutations(inp.policies)), key=rank)
     best, worst = results[0], results[-1]
 
     used = [x for x in best.payouts if x.pays > 0]
     explanation = []
+    if first.discount > 0:
+        explanation.append(f"The hospital's discount of {rupees(first.discount)} is taken off first; "
+                           f"the bill to settle is {rupees(total)}.")
     if not used:
         explanation.append("None of these policies is likely to pay this bill (check waiting periods and terms).")
     else:
@@ -83,6 +106,9 @@ def optimize(inp: OptimizeInput) -> OptimizeResult:
         explanation.append(
             f"The worst order ({' then '.join(worst.order)}) would cost you {rupees(worst.out_of_pocket - best.out_of_pocket)} "
             f"more and lose {rupees(max(0.0, worst.bonus_lost - best.bonus_lost))} more bonus.")
-    explanation.append("Each insurer settles under its own terms; together they never pay more than the bill.")
+    explanation.append("Each insurer settles under its own terms and never pays for an item it would not pay for "
+                       "itself; together they never pay more than the bill.")
+    for label, lv in levels.items():
+        explanation.extend(f"{label}: {i.message}" for i in lv.issues if i.code == "category_rent_needed")
     return OptimizeResult(total_billed=round(total, 2), best=best, all_orders=results, explanation=explanation,
                           rule_ids=["MULTI-01"])

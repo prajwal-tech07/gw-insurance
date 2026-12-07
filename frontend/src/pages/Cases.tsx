@@ -3,6 +3,7 @@ import { api } from "../api";
 import { CaseCard, PrecedentSummary } from "../components/CaseList";
 import { Card, ErrorBox, Field, Notice } from "../components/ui";
 import type { Case, PrecedentSearchResult } from "../types";
+import { useApp } from "../state";
 
 const REASONS: Record<string, string> = {
   "": "Any reason",
@@ -15,6 +16,7 @@ const REASONS: Record<string, string> = {
 };
 
 export function Cases() {
+  const { t } = useApp();
   const [all, setAll] = useState<Case[]>([]);
   const [query, setQuery] = useState("");
   const [reason, setReason] = useState("");
@@ -36,13 +38,13 @@ export function Cases() {
 
   return (
     <div className="page">
-      <h2>Consumer court rulings</h2>
+      <h2>{t("title_cases")}</h2>
       <Notice tone="info">
         Real rulings from consumer commissions, taken from the facts in news reports (each links to its source).
         Ombudsman decisions are not public, so these come from consumer courts. Add more with
         <code> python -m app.precedents.import_cases my_cases.csv</code>.
       </Notice>
-      <Card title="Search">
+      <Card title={t("search")}>
         <div className="grid">
           <Field label="Describe the rejection"><input value={query} onChange={(e) => setQuery(e.target.value)} placeholder="e.g. rejected because diabetes was not disclosed" /></Field>
           <Field label="Reason">
@@ -51,10 +53,10 @@ export function Cases() {
             </select>
           </Field>
         </div>
-        <button type="button" onClick={find}>Search</button>
+        <button type="button" onClick={find}>{t("search")}</button>
         <ErrorBox error={error} />
       </Card>
-      {result ? <Card title="Matches"><PrecedentSummary result={result} /></Card> : (
+      {result ? <Card title={t("matches")}><PrecedentSummary result={result} /></Card> : (
         <Card title={`All cases (${filtered.length})`}>{filtered.map((c) => <CaseCard key={c.id} c={c} />)}</Card>
       )}
     </div>

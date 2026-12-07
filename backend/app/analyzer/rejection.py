@@ -15,11 +15,38 @@ from app.precedents.store import search
 from app.rules import rule_for
 
 AMOUNT = re.compile(r"(?:rs\.?|inr|₹)\s*(\d[\d,]*(?:\.\d{1,2})?)", re.I)
-CLAUSE = re.compile(r"\b(?:clause|section|condition|exclusion|code)\s*(?:no\.?\s*)?[-:]?\s*[\dIVX]+(?:\.\d+)*|code[- ]?excl\s*\d+"
-                    r"|\b\d{1,2}\.\d{1,2}(?:\.\d{1,2})?\b(?!\s*%)", re.I)
+# "clause 4.2", "Section IV", "exclusion 3(b)", "Code-Excl02", or a bare "4.1.2" that is not a date, time or amount.
+CLAUSE_WORD = re.compile(r"\b(?:clause|section|condition|exclusion|code)\s*(?:no\.?\s*)?[-:]?\s*(?:\d+[a-z]?(?:\.\d+)*|[ivx]+)\b"
+                         r"|\bcode[- ]?excl\s*\d+", re.I)
+BARE_NUMBER = re.compile(r"(?<![\d.,/])\b\d{1,2}\.\d{1,2}(?:\.\d{1,2})?\b(?!\.?\d|[/-]\d)")
+NOT_A_CLAUSE_AFTER = re.compile(r"\s*(?:%|per\s*cent|lakhs?|lacs?|crores?|cr\b|years?|yrs?|months?|days?|hours?|hrs?"
+                                r"|a\.?m\b|p\.?m\b|kg|mg|ml|cm|mm)", re.I)
+NOT_A_CLAUSE_BEFORE = re.compile(r"(?:rs\.?|inr|₹|amount|amounting to)\s*$", re.I)
 EXEMPT_FROM_PROPORTIONATE = re.compile(r"pharmacy|medicine|drug|implant|device|stent|investigation|diagnostic|lab\b|test|icu|intensive care", re.I)
 SPECIFIC_FIRST = ("pre_existing_non_disclosure", "waiting_period", "not_requiring_hospitalisation")
 DOCS_RULE_START = date(2024, 5, 29)
+
+
+def clause_cited(text: str) -> bool:
+    """Whether the letter names a policy clause. Dates (12.03.2026), times and amounts do not count."""
+    if CLAUSE_WORD.search(text):
+        return True
+    for m in BARE_NUMBER.finditer(text):
+        if NOT_A_CLAUSE_AFTER.match(text, m.end()) or NOT_A_CLAUSE_BEFORE.search(text[max(0, m.start() - 20):m.start()]):
+            continue
+        return True
+    return False
+
+
+WORD_NUMBERS = {"one": 1, "two": 2, "three": 3, "four": 4, "fifteen": 15, "thirty": 30, "sixty": 60, "ninety": 90}
+DAYS = re.compile(r"\b(\d{1,3}|fifteen|thirty|sixty|ninety)\s*(?:-\s*)?days?\b", re.I)
+MONTHS = re.compile(r"\b(\d{1,2})\s*(?:-\s*)?months?\b", re.I)
+YEARS = re.compile(r"\b(one|two|three|four|[1-4])\s*(?:-\s*)?(?:years?|yrs?)\b", re.I)
+INITIAL = re.compile(r"initial waiting|first[- ]year exclusion", re.I)
+
+
+def _number(word: str) -> int:
+    return int(word) if word.isdigit() else WORD_NUMBERS[word.lower()]
 
 
 def sentences(text: str) -> list[str]:
@@ -47,16 +74,18 @@ def _fmt(d: date) -> str:
 def _judge(code: str, evidence: str, inp: AnalyzeInput) -> Finding:
     label = REASON_LABELS[code]
     terms = inp.terms
-    on = inp.admission_date or date.today()
+    on = inp.admission_date  # never assume today: cover is counted to the admission
+    rules_on = on or date.today()  # which version of a rule applies
     start = terms.first_inception_date if terms else None
-    months = months_between(start, on) if start else None
+    months = months_between(start, on) if start and on else None
+    missing = ("Add your policy's start date (Policies tab)" if start is None else "Add the admission date")
 
     def f(verdict: str, explanation: str, what_to_do: str, rule_ids: list[str] | None = None) -> Finding:
         return Finding(reason_code=code, reason_label=label, evidence=evidence, verdict=verdict,
                        explanation=explanation, what_to_do=what_to_do, rule_ids=rule_ids or [])
 
     if code == "pre_existing_non_disclosure":
-        mora = rule_for("moratorium", on)
+        mora = rule_for("moratorium", rules_on)
         if months is not None and mora and mora.months and months >= mora.months and "fraud" not in evidence.lower():
             return f("likely_wrong",
                      f"You have {months} months of continuous cover (since {_fmt(start)}). After {mora.months} months, "
@@ -65,11 +94,14 @@ def _judge(code: str, evidence: str, inp: AnalyzeInput) -> Finding:
                      "Quote the moratorium rule and attach proof of continuous cover (old policies, renewal or portability letters).",
                      [mora.id])
         extra = ""
-        if terms and start and terms.waiting.pre_existing_months:
+        if terms and start and on and terms.waiting.pre_existing_months:
             done = add_months(start, terms.waiting.pre_existing_months)
             if on >= done:
                 extra = (f" Your pre-existing disease waiting period ended on {_fmt(done)}, so a declared "
                          "pre-existing condition would now be covered.")
+        if months is None and mora and mora.months:
+            extra += (f" {missing} to check the {mora.months}-month moratorium: after it, non-disclosure cannot be "
+                      "used to reject a claim except for proven fraud.")
         return f("questionable",
                  "The insurer must prove, with medical records, that the condition was diagnosed before the policy began "
                  "and was knowingly hidden. Consumer courts often reject non-disclosure rejections based only on "
@@ -79,25 +111,7 @@ def _judge(code: str, evidence: str, inp: AnalyzeInput) -> Finding:
                  ["CRC-01"])
 
     if code == "waiting_period":
-        mentioned = re.search(r"(\d{2})\s*months", evidence)
-        if months is not None:
-            period = int(mentioned.group(1)) if mentioned else None
-            if period is None and terms:
-                periods = [p for p in (terms.waiting.specific_disease_months, terms.waiting.pre_existing_months) if p]
-                period = max(periods) if periods else None
-            if period:
-                if months >= period:
-                    return f("likely_wrong",
-                             f"Your cover has run for {months} months since {_fmt(start)}, longer than the {period}-month "
-                             "waiting period.",
-                             "Point out the date your continuous cover began, with proof of renewals/portability.")
-                return f("valid",
-                         f"Your cover has run for {months} months, so the {period}-month waiting period had not ended "
-                         f"(it ends on {_fmt(add_months(start, period))}).",
-                         "Check whether earlier policies you ported from should count towards the waiting period.")
-        return f("not_sure",
-                 "Waiting periods count from the first policy, and continue across renewals and portability.",
-                 "Add your policy's start date (Policies tab) to check this, and include any earlier ported policy.")
+        return _judge_waiting(evidence, inp, f, start, on, months, missing)
 
     if code == "not_requiring_hospitalisation":
         return f("questionable",
@@ -157,7 +171,7 @@ def _judge(code: str, evidence: str, inp: AnalyzeInput) -> Finding:
                  "Ask the insurer in writing for the data it used (charges at comparable hospitals in your city).")
 
     if code == "documents":
-        if on >= DOCS_RULE_START:
+        if rules_on >= DOCS_RULE_START:
             return f("likely_wrong",
                      "IRDAI's rules say no claim shall be rejected or closed for want of documents; insurers and TPAs "
                      "should collect documents from the hospital.",
@@ -167,8 +181,8 @@ def _judge(code: str, evidence: str, inp: AnalyzeInput) -> Finding:
                  "Reply listing the documents already given.")
 
     if code == "late_intimation":
-        ids = ["DELAY-01"] + (["DOCS-01"] if on >= DOCS_RULE_START else [])
-        return f("likely_wrong" if on >= DOCS_RULE_START else "questionable",
+        ids = ["DELAY-01"] + (["DOCS-01"] if rules_on >= DOCS_RULE_START else [])
+        return f("likely_wrong" if rules_on >= DOCS_RULE_START else "questionable",
                  "IRDAI has told insurers not to reject genuine claims only because they were intimated or submitted late.",
                  "Explain the reason for the delay and ask for the claim to be decided on merit.", ids)
 
@@ -186,13 +200,73 @@ def _judge(code: str, evidence: str, inp: AnalyzeInput) -> Finding:
              "Ask for the clause and check whether your treatment really falls under it.", ["CRC-01"])
 
 
+def _judge_waiting(evidence: str, inp: AnalyzeInput, f, start: date | None, on: date | None,
+                   months: int | None, missing: str) -> Finding:
+    terms = inp.terms
+    days_m, months_m, years_m = DAYS.search(evidence), MONTHS.search(evidence), YEARS.search(evidence)
+    accident_note = " Accidents are covered from day one: if this was an accident, say so."
+
+    # The first days of a new policy (initial waiting period)
+    if days_m or (INITIAL.search(evidence) and not months_m and not years_m):
+        days = _number(days_m.group(1)) if days_m else (terms.waiting.initial_days if terms else 30)
+        if start is None or on is None:
+            return f("not_sure", f"The letter relies on the {days}-day initial waiting period, which counts from the "
+                                 "first policy and continues across renewals and portability." + accident_note,
+                     f"{missing} to check this, and include any earlier policy you ported from.")
+        covered_from = date.fromordinal(start.toordinal() + days)
+        if on >= covered_from:
+            return f("likely_wrong",
+                     f"Your cover started on {_fmt(start)}, so the {days}-day initial waiting period ended on "
+                     f"{_fmt(covered_from)}, before the admission on {_fmt(on)}.",
+                     "Point out the date your continuous cover began, with proof of renewals/portability.")
+        return f("valid",
+                 f"The admission on {_fmt(on)} was within {days} days of the cover starting on {_fmt(start)}." + accident_note,
+                 "Check whether an earlier policy you ported from should count towards the waiting period.")
+
+    period = int(months_m.group(1)) if months_m else (_number(years_m.group(1)) * 12 if years_m else None)
+    if months is None:
+        return f("not_sure",
+                 "Waiting periods count from the first policy, and continue across renewals and portability.",
+                 f"{missing} to check this, and include any earlier policy you ported from.")
+    if period:
+        if months >= period:
+            return f("likely_wrong",
+                     f"Your cover has run for {months} months since {_fmt(start)}, longer than the {period}-month "
+                     "waiting period.",
+                     "Point out the date your continuous cover began, with proof of renewals/portability.")
+        return f("valid",
+                 f"Your cover has run for {months} months, so the {period}-month waiting period had not ended "
+                 f"(it ends on {_fmt(add_months(start, period))}).",
+                 "Check whether earlier policies you ported from should count towards the waiting period.")
+
+    # The letter names no period: compare with each of the policy's waiting periods.
+    named = []
+    if terms:
+        named = [(name, p) for name, p in (("specific-disease", terms.waiting.specific_disease_months),
+                                           ("pre-existing disease", terms.waiting.pre_existing_months)) if p]
+    if not named:
+        return f("not_sure", "The letter does not say which waiting period applies.",
+                 "Ask the insurer which waiting period and clause it applied, and add your policy's waiting periods.")
+    if all(months >= p for _, p in named):
+        return f("likely_wrong",
+                 f"Your cover has run for {months} months since {_fmt(start)}, longer than every waiting period in "
+                 f"your policy ({', '.join(f'{n} {p} months' for n, p in named)}).",
+                 "Point out the date your continuous cover began, with proof of renewals/portability.")
+    status = "; ".join(f"the {p}-month {n} period " + ("has ended" if months >= p else f"ends on {_fmt(add_months(start, p))}")
+                       for n, p in named)
+    return f("not_sure",
+             f"The letter does not say which waiting period applies. Your cover has run for {months} months: {status}.",
+             "Ask the insurer which waiting period and clause it applied. Check whether the condition is on the "
+             "specific-disease list or really existed before the policy.")
+
+
 def analyze(inp: AnalyzeInput) -> AnalysisResult:
     text = inp.letter_text
     reasons = detect_reasons(text)
     findings = [_judge(code, evidence, inp) for code, evidence in reasons.items()]
 
-    clause_cited = bool(CLAUSE.search(text))
-    if not clause_cited:
+    cited = clause_cited(text)
+    if not cited:
         findings.append(Finding(
             reason_code="no_clause", reason_label="No policy clause cited", evidence="",
             verdict="questionable",
@@ -226,5 +300,5 @@ def analyze(inp: AnalyzeInput) -> AnalysisResult:
 
     query = text + " " + " ".join(REASON_LABELS[c] for c in reasons)
     precedents = search(query, list(reasons))
-    return AnalysisResult(findings=findings, amounts_found=amounts, clause_cited=clause_cited,
+    return AnalysisResult(findings=findings, amounts_found=amounts, clause_cited=cited,
                           case_strength=strength, summary=summary, precedents=precedents)

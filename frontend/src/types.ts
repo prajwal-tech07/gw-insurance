@@ -64,7 +64,8 @@ export type BillCategory =
   | "consumables" | "implants" | "diagnostics" | "ambulance" | "other";
 export type IrdaiList = "I" | "II" | "III" | "IV";
 
-export interface BillItem { description: string; amount: number; category?: BillCategory | null; irdai_list?: IrdaiList | null }
+/** irdai_list: null/undefined = detect automatically; "none" = the user says it is not on any IRDAI list. */
+export interface BillItem { description: string; amount: number; category?: BillCategory | null; irdai_list?: IrdaiList | "none" | null }
 
 export interface ClassifiedItem extends BillItem {
   category: BillCategory;
@@ -76,7 +77,9 @@ export interface ClassifiedItem extends BillItem {
   reason: string;
 }
 
-export interface ParsedBill { items: ClassifiedItem[]; total: number; skipped: string[]; warnings: string[]; overcharges: Issue[] }
+export interface ParsedBill {
+  items: ClassifiedItem[]; total: number; discount: number; skipped: string[]; warnings: string[]; overcharges: Issue[];
+}
 
 export interface ClaimInput {
   admission_date: string;
@@ -89,13 +92,14 @@ export interface ClaimInput {
   hospital_differential_billing: boolean;
   eligible_category_rent_per_day: number | null;
   items: BillItem[];
+  hospital_discount: number;
   si_already_used: number;
   deductible_already_met: number;
 }
 
 export interface ItemResult {
   description: string; category: BillCategory; irdai_list: IrdaiList | null;
-  billed: number; payable: number; deducted: number; reasons: string[];
+  billed: number; discount: number; payable: number; deducted: number; reasons: string[];
 }
 export interface Step { name: string; detail: string; deducted: number; running_total: number; rule_ids: string[] }
 export interface Issue { level: "block" | "warn" | "info"; code: string; message: string; rule_ids: string[] }
@@ -105,7 +109,8 @@ export interface WaitingStatus {
 }
 
 export interface ClaimResult {
-  total_billed: number; insurer_pays: number; you_pay: number; payable_if_covered: number; blocked: boolean;
+  total_billed: number; hospital_discount: number; insurer_pays: number; you_pay: number; payable_if_covered: number;
+  blocked: boolean;
   proportion_applied: number | null; eligible_room_rent_per_day: number | null; actual_room_rent_per_day: number | null;
   items: ItemResult[]; steps: Step[]; issues: Issue[]; waiting: WaitingStatus[];
 }
@@ -115,6 +120,7 @@ export interface EstimateInput {
   terms: PolicyTerms; admission_date: string; patient_age: number | null; diagnosis: string; is_accident: boolean;
   is_pre_existing: boolean | null; room_days: number; icu_days: number; icu_rent_per_day: number;
   hospital_differential_billing: boolean; room_options: RoomOption[]; items: BillItem[];
+  eligible_category_rent_per_day: number | null;
 }
 export interface EstimateResult {
   options: { option: RoomOption; result: ClaimResult }[];
@@ -122,7 +128,10 @@ export interface EstimateResult {
   waiting: WaitingStatus[]; warnings: string[]; questions: string[]; items_you_pay: ItemResult[];
 }
 
-export interface PolicyForClaim { label: string; terms: PolicyTerms; si_already_used: number; deductible_already_met: number }
+export interface PolicyForClaim {
+  label: string; terms: PolicyTerms; si_already_used: number; deductible_already_met: number;
+  eligible_category_rent_per_day: number | null;
+}
 export interface PolicyPayout { label: string; pays: number; bonus_lost: number }
 export interface OrderResult { order: string[]; payouts: PolicyPayout[]; total_paid: number; out_of_pocket: number; bonus_lost: number }
 export interface OptimizeResult { total_billed: number; best: OrderResult; all_orders: OrderResult[]; explanation: string[]; rule_ids: string[] }

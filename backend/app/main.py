@@ -23,8 +23,9 @@ from app.engine.post_hosp import track
 from app.engine.renewal import renewal_events, renewal_status
 from app.engine.waiting import check_waiting
 from app.extraction.benefits import catalogue
-from app.extraction.bills import parse_bill_file, parse_bill_text
+from app.extraction.bills import BillLines, parse_bill_file, parse_bill_text
 from app.extraction.documents import file_text, ocr_available
+from app.extraction.parsing import inr
 from app.extraction.service import extract_policy
 from app.ics import calendar
 from app.models import (
@@ -218,25 +219,27 @@ def waiting_periods(body: WaitingInput) -> list[WaitingStatus]:
 
 # ---------------------------------------------------------------- bills and claims
 
-def _parsed(items, skipped, warnings) -> ParsedBill:
-    classified = classify_items(items)
-    return ParsedBill(items=classified, total=round(sum(i.amount for i in classified), 2),
-                      skipped=skipped, warnings=warnings, overcharges=overcharges(items))
+def _parsed(lines: BillLines) -> ParsedBill:
+    classified = classify_items(lines.items)
+    warnings = list(lines.warnings)
+    if not lines.items:
+        warnings.append("No bill lines with amounts were found. Type the lines in instead.")
+    if lines.discount > 0:
+        warnings.append(f"The bill shows a discount of {inr(lines.discount)}. It is not counted as a bill line; "
+                        "it is taken off the bill as the hospital discount before the payout is worked out.")
+    return ParsedBill(items=classified, total=round(sum(i.amount for i in classified), 2), discount=lines.discount,
+                      skipped=lines.skipped, warnings=warnings, overcharges=overcharges(lines.items))
 
 
 @app.post("/api/bills/parse", response_model=ParsedBill)
 async def parse_bill(file: UploadFile = File(...)) -> ParsedBill:
     """Read a bill or estimate (PDF, CSV, text or photo). Processed in memory, not stored."""
-    items, skipped, warnings = parse_bill_file(file.filename or "", await _read(file))
-    if not items:
-        warnings.append("No bill lines with amounts were found. Type the lines in instead.")
-    return _parsed(items, skipped, warnings)
+    return _parsed(parse_bill_file(file.filename or "", await _read(file)))
 
 
 @app.post("/api/bills/parse-text", response_model=ParsedBill)
 def parse_bill_from_text(body: TextInput) -> ParsedBill:
-    items, skipped = parse_bill_text(body.text)
-    return _parsed(items, skipped, [] if items else ["No bill lines with amounts were found."])
+    return _parsed(parse_bill_text(body.text))
 
 
 @app.post("/api/bills/classify", response_model=list[ClassifiedItem])

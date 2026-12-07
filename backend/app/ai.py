@@ -8,7 +8,8 @@ from app.config import claude_model, llm_enabled
 log = logging.getLogger(__name__)
 
 # Models that accept the server-side refusal fallback (`fallbacks: "default"`).
-FALLBACK_MODELS = {"claude-opus-5-5", "claude-opus-5", "claude-sonnet-5-5", "claude-fable-5-1", "claude-fable-5"}
+FALLBACK_MODELS = {"claude-opus-5-5", "claude-opus-5", "claude-sonnet-5-5", "claude-fable-5-2", "claude-fable-5-1",
+                   "claude-fable-5"}
 
 
 def get_client(client: Any = None) -> Any:

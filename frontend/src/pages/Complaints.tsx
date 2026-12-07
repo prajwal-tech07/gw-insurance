@@ -66,7 +66,7 @@ function TrackerCard({ c, onChanged }: { c: Complaint; onChanged: () => void }) 
 }
 
 export function Complaints() {
-  const { analysis, health } = useApp();
+  const { analysis, health, t } = useApp();
   const [form, setForm] = useState<DraftInput>(emptyDraft);
   const [result, setResult] = useState<DraftResult | null>(null);
   const [complaints, setComplaints] = useState<Complaint[]>([]);
@@ -122,7 +122,7 @@ export function Complaints() {
 
   return (
     <div className="page">
-      <h2>Complain and track</h2>
+      <h2>{t("title_complaints")}</h2>
       <Notice tone="info">
         The path: (1) write to the insurer's Grievance Redressal Officer, who must resolve it within 14 days; (2) if not resolved,
         escalate on IRDAI's Bima Bharosa portal; (3) go to the Insurance Ombudsman (free, up to ₹50 lakh) within one year.{" "}

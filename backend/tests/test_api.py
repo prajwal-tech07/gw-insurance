@@ -137,3 +137,23 @@ def test_delete_policy(client):
     created = client.post("/api/policies", json={"name": "Temp", "terms": {"sum_insured": 100000}}).json()
     assert client.delete(f"/api/policies/{created['id']}").status_code == 200
     assert client.delete(f"/api/policies/{created['id']}").status_code == 404
+
+
+def test_one_unreadable_saved_row_does_not_break_the_list(client, saved_terms):
+    from app.db import connect
+    with connect() as conn:
+        conn.execute("INSERT INTO policies (name, terms_json, created_at, updated_at) VALUES (?, ?, ?, ?)",
+                     ("Broken", '{"sum_insured": "not a number"}', "2026-01-01", "2026-01-01"))
+    r = client.get("/api/policies")
+    assert r.status_code == 200
+    names = [p["name"] for p in r.json()]
+    assert "Sample policy" in names and "Broken" not in names
+    with connect() as conn:
+        conn.execute("DELETE FROM policies WHERE name = 'Broken'")
+
+
+def test_bill_parse_reports_discount(client):
+    r = client.post("/api/bills/parse-text", json={"text": "Surgeon fees 50,000\nLess: Discount 5,000\nPharmacy 10,000"})
+    body = r.json()
+    assert body["discount"] == 5000 and body["total"] == 60000
+    assert any("discount" in w for w in body["warnings"])

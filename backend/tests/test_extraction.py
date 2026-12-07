@@ -94,23 +94,46 @@ def test_irdai_standard_wording():
 
 
 def test_bill_text_parsing_skips_totals_and_headers():
-    items, skipped = parse_bill_text(SAMPLE_BILL)
+    items, skipped, discount, _ = parse_bill_text(SAMPLE_BILL)
     assert len(items) == 13
     assert sum(i.amount for i in items) == 153_900
     assert items[0].description == "Room Rent - Single AC Room" and items[0].amount == 18_000
     assert any("Gross Total" in s for s in skipped)
+    assert any("Advance Paid" in s for s in skipped)  # an advance is not a discount
+    assert discount == 0
     assert all("Tab" not in s for s in skipped)
 
 
+def test_bill_text_skips_addresses_and_phone_numbers_and_collects_discounts():
+    bill = ("City Care Hospital, Baner Road, Pune - 411045\n"
+            "Tel: 020-12345678\n"
+            "Contact 9876543210\n"
+            "Bed No 12\n"
+            "Room rent (3 days) 12,000\n"
+            "Less: Discount (2,000)\n"
+            "Pharmacy concession 500\n"
+            "Surgeon fees 150000\n"
+            "Total after discount 1,67,500\n"
+            "Pharmacy 8,500.00")
+    items, skipped, discount, _ = parse_bill_text(bill)
+    assert [(i.description, i.amount) for i in items] == [
+        ("Room rent (3 days)", 12_000), ("Surgeon fees", 150_000), ("Pharmacy", 8_500)]
+    assert discount == 2_500
+    assert any("411045" in s for s in skipped) and any("020-12345678" in s for s in skipped)
+    assert any("9876543210" in s for s in skipped)
+
+
 def test_bill_text_keeps_medicine_strengths():
-    items, _ = parse_bill_text("TAB PAN 40   120.00\nINJ CEFTRIAXONE 1GM  2  450.00  900.00")
+    items, *_ = parse_bill_text("TAB PAN 40   120.00\nINJ CEFTRIAXONE 1GM  2  450.00  900.00")
     assert [(i.description, i.amount) for i in items] == [("TAB PAN 40", 120.0), ("INJ CEFTRIAXONE 1GM", 900.0)]
 
 
 def test_bill_csv():
-    items, _ = parse_bill_csv("Description,Amount,Category\nRoom rent,5000,room_rent\nMedicines,2000,\nTotal,7000,\n")
+    items, _, discount, _ = parse_bill_csv(
+        "Description,Amount,Category\nRoom rent,5000,room_rent\nMedicines,2000,\nDiscount,-700,\nTotal,6300,\n")
     assert [(i.description, i.amount, i.category) for i in items] == [
         ("Room rent", 5000, "room_rent"), ("Medicines", 2000, None)]
+    assert discount == 700
 
 
 # ---------------------------------------------------------------- AI path, with a fake client
@@ -140,6 +163,22 @@ def test_ai_values_are_verified_against_the_document(demo_pages):
     assert result.terms.copay_percent == 10
     # A made-up value with no matching quote is never trusted silently.
     assert fields["deductible"].needs_review and result.terms.deductible == 0
+
+
+def test_ai_value_must_match_the_sentence_it_quotes():
+    pages = ["Sum insured: Rs 5,00,000. Co-payment: 10% for insured persons aged 61 years and above. "
+             "Deductible: Rs 10,000 per claim."]
+    payload = _empty_payload()
+    # Real quotes, wrong values: the quote says 10% from age 61, and Rs 10,000.
+    payload["copay"] = {"value": "20% for all ages", "page": 1,
+                        "quote": "Co-payment: 10% for insured persons aged 61 years and above", "confidence": 0.9}
+    payload["deductible"] = {"value": "Rs 25,000", "page": 1, "quote": "Deductible: Rs 10,000 per claim",
+                             "confidence": 0.9}
+    result = extract_policy(pages, client=_fake_client(payload))
+    fields = {f.key: f for f in result.fields}
+    assert result.terms.copay_percent == 10 and result.terms.copay_min_age == 61
+    assert fields["copay"].needs_review and "the sentence it quoted says" in fields["copay"].note
+    assert result.terms.deductible == 10_000 and fields["deductible"].needs_review
 
 
 def test_ai_failure_falls_back_to_rules(demo_pages):

@@ -154,17 +154,26 @@ def classify_item(item: BillItem) -> ClassifiedItem:
     else:
         category, confidence, method = categorize(item.description)
 
-    match = match_irdai(item.description)
-    irdai_list = item.irdai_list or (match.list_id if match else None)
-    matched_item = match.item if match else None
+    # item.irdai_list: None = detect; "none" = the user says it is not on a list; "I".."IV" = the user's choice.
+    if item.irdai_list is None:
+        match = match_irdai(item.description)
+        irdai_list = match.list_id if match else None
+        matched_item = match.item if match else None
+    else:
+        irdai_list = None if item.irdai_list == "none" else item.irdai_list
+        matched_item = None
 
     if irdai_list:
         reason = f"IRDAI List {irdai_list}: {irdai_list_descriptions()[irdai_list]}"
         if matched_item:
             reason += f" (matched '{matched_item}')"
+        elif item.irdai_list is not None:
+            reason += " (you chose this list)"
         payable = False
     else:
         reason = f"Classified as {category.value.replace('_', ' ')}"
+        if item.irdai_list == "none":
+            reason += "; you marked it as not on an IRDAI list"
         payable = True
 
     return ClassifiedItem(

@@ -6,7 +6,7 @@ import { useApp } from "../state";
 import type { Checklist } from "../types";
 
 export function Guide() {
-  const { rules } = useApp();
+  const { rules, t } = useApp();
   const [checklist, setChecklist] = useState<Checklist | null>(null);
   const [error, setError] = useState<string | null>(null);
   useEffect(() => { api.checklist().then(setChecklist).catch((e) => setError((e as Error).message)); }, []);
@@ -15,10 +15,10 @@ export function Guide() {
 
   return (
     <div className="page">
-      <h2>Rules and checklist</h2>
+      <h2>{t("title_guide")}</h2>
       <ErrorBox error={error} />
       {checklist && (
-        <Card title="Documents to collect">
+        <Card title={t("documentsToCollect")}>
           <div className="three-col">
             <div><h4>Before admission</h4><ul>{checklist.before.map((x) => <li key={x}>{x}</li>)}</ul></div>
             <div><h4>At discharge</h4><ul>{checklist.discharge.map((x) => <li key={x}>{x}</li>)}</ul></div>
@@ -27,7 +27,7 @@ export function Guide() {
           <p className="small muted">{checklist.note}</p>
         </Card>
       )}
-      <Card title="IRDAI and Ombudsman rules used by ClaimSaathi">
+      <Card title={t("rulesUsed")}>
         <p className="small muted">Each rule has the dates it applies. The engine uses the version in force on your claim date. "reported" means
           the rule was checked in secondary sources only: confirm with the IRDAI text before relying on it in a dispute.</p>
         <table>

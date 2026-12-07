@@ -157,7 +157,7 @@ function EntryCard({ e, onEdit, onDeleted }: { e: VaultEntry; onEdit: () => void
 }
 
 export function Vault() {
-  const { policies, setTab } = useApp();
+  const { policies, setTab, t } = useApp();
   const [data, setData] = useState<VaultSummary | null>(null);
   const [form, setForm] = useState<VaultEntryData | null>(null);
   const [editingId, setEditingId] = useState<number | null>(null);
@@ -187,7 +187,7 @@ export function Vault() {
 
   return (
     <div className="page">
-      <h2>Family insurance vault</h2>
+      <h2>{t("title_vault")}</h2>
       <Notice tone="info">
         Every policy your family holds in one place: life, health, accident, vehicle and more. ClaimSaathi checks for the
         gaps families usually find out about too late, like a missing nominee, a lapsed premium or papers nobody can

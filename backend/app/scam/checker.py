@@ -7,6 +7,7 @@ Finding no red flag never means "safe": the advice is always to check with the i
 """
 
 import re
+from collections.abc import Callable
 from dataclasses import dataclass
 from urllib.parse import urlsplit
 
@@ -24,6 +25,7 @@ class Signal:
     rule_group: str | None = None
     unless: re.Pattern[str] | None = None  # e.g. a genuine warning: "never share your OTP"
     window: int = 1  # 2 = the patterns may be spread over two neighbouring sentences
+    accept: Callable[[str], bool] | None = None  # a further check on the matching sentence
 
 
 def _all(*patterns: str) -> tuple[re.Pattern[str], ...]:
@@ -43,8 +45,43 @@ FEE = (r"\bgst\b|\btds\b|\btax(?:es)?\b|\bfees?\b|charges?|processing|clearance|
 PAY = (r"\bpay\b|\bdeposit\b|\btransfer\b|\bsend\b|\bremit\b|bhej|bhar(?:o|na|ein|e)\b|jama\s+kar|bhugtan"
        r"|भेज|जमा|भुगतान|भरें|भरना")
 RELEASE = r"releas|unlock|get\s+(?:your|the)|receive|credit(?:ed)?\b|process\s+your|claim\s+your|milega|milenge|प्राप्त|मिलेगा|मिलेंगे|जारी"
-GENUINE_WARNING = (r"\b(?:never|do\s+not|don'?t|not\s+to|nobody|no\s+one|will\s+not|beware|caution)\b|not\s+involved"
-                   r"|न\s+करें|ना\s+करें|मत\s")
+# "Don't worry", "do not delay" are reassurance or pressure, not a warning.
+NOT_A_WARNING = r"(?!\s+(?:worry|hesitate|delay|panic|wait|miss|be\s+(?:afraid|scared|worried)))"
+GENUINE_WARNING = (r"\b(?:never|do\s+not|don'?t|not\s+to|nobody|no\s+one|will\s+not|beware|caution)\b" + NOT_A_WARNING
+                   + r"|not\s+involved|न\s+करें|ना\s+करें|मत\s")
+
+OTP_WORD = (r"\botp\b|one[- ]time\s+password|\bpin\b(?!\s*code)|\bm-?pin\b|\bcvv\b|password|verification\s+code"
+            r"|ओटीपी|पिन|पासवर्ड")
+SHARE_VERB = re.compile(r"share|tell|send|give|enter|provide|read\s+out|forward|bata|batay|bhej|बताएं|बताइए|बताओ|भेजें|दें",
+                        re.I)
+REASSURANCE = re.compile(
+    r"\b(?:do\s+not|don'?t|no\s+need\s+to|never)\s+(?:worry|hesitate|delay|panic|wait|miss|be\s+(?:afraid|scared|worried))\b"
+    r"|\bnever\s+mind\b|\b(?:chinta|tension|fikar|fikr)\s+(?:mat|na|nahi|nahin)\b"
+    r"|(?:चिंता|घबराएं|घबराइए|डरें|फिक्र)\s+(?:न|ना|मत|नहीं)", re.I)
+NEGATORS_BEFORE = {"never", "not", "don't", "dont", "nobody", "no", "won't", "wont", "cannot", "can't", "mat", "na",
+                   "nahi", "nahin", "न", "ना", "मत", "नहीं"}
+NEGATORS_AFTER = {"na", "mat", "nahi", "nahin", "न", "ना", "मत", "नहीं"}  # "share na karein", "शेयर न करें"
+ASKS_NEGATED = re.compile(r"\b(?:never|not|no\s+one|nobody|won'?t)\s+(?:\w+\s+){0,4}(?:ask|call|request|message|contact)",
+                          re.I)
+
+
+def _words(text: str) -> list[str]:
+    return [w.strip(".,!?;:\"()[]") for w in text.split()]
+
+
+def _asks_to_share(sentence: str) -> bool:
+    """True if a 'share / tell / send...' in the sentence is a request, not a warning such as 'never share your OTP'."""
+    sentence = REASSURANCE.sub(" ", sentence.replace("’", "'"))
+    for m in SHARE_VERB.finditer(sentence):
+        before = sentence[:m.start()]
+        if any(w.lower() in NEGATORS_BEFORE for w in _words(before)[-3:]) or ASKS_NEGATED.search(before):
+            continue
+        after = _words(sentence[m.end():])[:1]
+        if after and after[0].lower() in NEGATORS_AFTER:
+            continue
+        return True
+    return False
+
 
 SIGNALS: list[Signal] = [
     Signal("pay_to_receive", "Asks you to pay to receive money", "high",
@@ -54,10 +91,7 @@ SIGNALS: list[Signal] = [
     Signal("otp_request", "Asks for an OTP, PIN or password", "high",
            "No insurer, bank or IRDAI official will ever ask for an OTP, PIN, CVV or password. Whoever has it can "
            "take money from your account.",
-           _all(r"\botp\b|one[- ]time\s+password|\bpin\b(?!\s*code)|\bm-?pin\b|\bcvv\b|password|verification\s+code"
-                r"|ओटीपी|पिन|पासवर्ड",
-                r"share|tell|send|give|enter|provide|read\s+out|forward|bata|batay|bhej|बताएं|बताइए|बताओ|भेजें|दें"),
-           unless=re.compile(GENUINE_WARNING, re.I)),
+           _all(OTP_WORD, SHARE_VERB.pattern), accept=_asks_to_share),
     Signal("remote_access", "Asks you to install a screen-sharing app", "high",
            "Screen-sharing apps let the caller see and control your phone, including OTPs and banking apps.",
            _all(r"any\s?desk|team\s?viewer|quick\s?support|rust\s?desk|airdroid|screen\s?shar\w*|remote\s+access|screen\s+mirror")),
@@ -250,7 +284,7 @@ def check_message(inp: ScamInput) -> ScamResult:
         for sentence in sentences + (pairs if signal.window == 2 else []):
             if signal.unless and signal.unless.search(sentence):
                 continue
-            if all(p.search(sentence) for p in signal.patterns):
+            if all(p.search(sentence) for p in signal.patterns) and (signal.accept is None or signal.accept(sentence)):
                 rule = rule_for(signal.rule_group) if signal.rule_group else None
                 flags.append(ScamFlag(code=signal.code, title=signal.title, level=signal.level,
                                       evidence=_evidence(sentence), explanation=signal.explanation,

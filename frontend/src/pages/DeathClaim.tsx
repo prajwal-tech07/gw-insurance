@@ -53,7 +53,7 @@ export function DeathClaim() {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [tracked, setTracked] = useState<string | null>(null);
-  const { setTab } = useApp();
+  const { setTab, t } = useApp();
 
   useEffect(() => { api.vault().then((v) => setVault(v.entries)).catch(() => setVault([])); }, []);
   const set = <K extends keyof DeathClaimInput>(k: K, v: DeathClaimInput[K]) => setForm({ ...form, [k]: v });
@@ -92,7 +92,7 @@ export function DeathClaim() {
 
   return (
     <div className="page">
-      <h2>Death claim help</h2>
+      <h2>{t("title_death")}</h2>
       <Notice tone="info">
         We are sorry for your loss. This page lists what to send, whether the insurer can question the policy, when it
         must pay, other money the family may be owed, and drafts the letters. Take it one step at a time.

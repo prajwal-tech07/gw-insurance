@@ -83,15 +83,16 @@
       "group": "moratorium",
       "months": 60,
       "title": "Moratorium after 5 years (60 months) of continuous cover",
-      "plain": "After 60 continuous months of cover (portability and migration count), no policy or claim can be contested for non-disclosure or misrepresentation, except for established fraud. If the sum insured was increased, the 60 months count from the increase, for the extra amount only.",
+      "plain": "After 60 continuous months of cover, no policy or claim can be contested for non-disclosure or misrepresentation, except for established fraud. Months under a ported or migrated policy count towards the 60 months.",
       "effective_from": "2024-04-01",
       "effective_to": null,
-      "status": "reported",
-      "date_note": "IRDAI health insurance reforms effective 1 Apr 2024, consolidated in the Master Circular on Health Insurance Business (29 May 2024).",
+      "status": "in_force",
+      "date_note": "Text verified from the Master Circular (29 May 2024), which took effect immediately; insurers had until 30 Sep 2024 to align existing products. Applied here from 1 Apr 2024, the date the reform was announced for.",
       "source": {
         "name": "IRDAI Master Circular on Health Insurance Business",
-        "reference": "29 May 2024 (reforms effective 1 Apr 2024)",
-        "url": "https://arthgyaan.com/blog/understanding-latest-irda-master-circular-on-health-insurance-2024.html"
+        "reference": "IRDAI/HLT/CIR/PRO/84/5/2024 dated 29 May 2024, Chapter I para 13",
+        "url": "https://irdai.gov.in/document-detail?documentId=4942918",
+        "also": "https://mail.caalley.com/irda24/Master_Circular_on_Health_Insurance_Business_29052024.pdf"
       }
     },
     {
@@ -124,6 +125,21 @@
         "name": "Business Today: IRDAI reduces PED waiting period from 4 to 3 years",
         "reference": "12 Apr 2024",
         "url": "https://www.businesstoday.in/amp/personal-finance/insurance/story/irdai-reduces-pre-existing-disease-waiting-period-from-4-to-3-years-here-is-what-existing-policyholders-should-know-425325-2024-04-12"
+      }
+    },
+    {
+      "id": "WAIT-ACCIDENT",
+      "group": "accident_waiting",
+      "title": "Waiting periods do not apply to accidents",
+      "plain": "Standard policy wordings exclude the initial 30 days and the specific-disease waiting period only for illness: treatment needed because of an accident is covered from day one, even if the injury is a condition on the specific-disease list (for example a knee or spine injury).",
+      "effective_from": null,
+      "effective_to": null,
+      "status": "reported",
+      "date_note": "Seen in IRDAI-format policy wordings (standard exclusions Code-Excl01 and Code-Excl02 carve out accidents); check your own policy's exclusions.",
+      "source": {
+        "name": "United India Insurance: policy wording with standard exclusions Code-Excl01 and Code-Excl02",
+        "reference": "Code-Excl02 (specified disease waiting period): 'This exclusion shall not be applicable for claims arising due to an accident'",
+        "url": "https://uiic.co.in/en/node/11053"
       }
     },
     {

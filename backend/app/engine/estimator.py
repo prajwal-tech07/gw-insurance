@@ -10,13 +10,15 @@ ROOM_WORDS = {"room", "ac", "a", "c", "ward", "category"}
 
 def _category_rent(inp: EstimateInput) -> float | None:
     """For limits like 'single private room': the hospital's rent for that category, if listed."""
-    if inp.terms.room_rent.kind != "category" or not inp.terms.room_rent.category:
+    if inp.terms.room_rent.kind != "category":
         return None
+    if not inp.terms.room_rent.category:
+        return inp.eligible_category_rent_per_day
     wanted = set(normalize(inp.terms.room_rent.category).split()) - ROOM_WORDS
     for opt in inp.room_options:
         if wanted and wanted <= set(normalize(opt.name).split()):
             return opt.rent_per_day
-    return None
+    return inp.eligible_category_rent_per_day
 
 
 def estimate(inp: EstimateInput) -> EstimateResult:

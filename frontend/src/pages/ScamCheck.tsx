@@ -2,6 +2,7 @@ import { useState } from "react";
 import { api, type SampleName } from "../api";
 import { Badge, Card, Disclaimer, ErrorBox, Field, Notice, RuleRefs, Spinner } from "../components/ui";
 import type { ScamResult } from "../types";
+import { useApp } from "../state";
 
 const riskTone = { high: "bad", medium: "warn", low: "info" } as const;
 const riskText = { high: "High risk", medium: "Warning signs", low: "No common scam signs" } as const;
@@ -14,6 +15,7 @@ const SAMPLES: { name: SampleName; label: string }[] = [
 ];
 
 export function ScamCheck() {
+  const { t } = useApp();
   const [text, setText] = useState("");
   const [result, setResult] = useState<ScamResult | null>(null);
   const [busy, setBusy] = useState(false);
@@ -31,13 +33,13 @@ export function ScamCheck() {
 
   return (
     <div className="page">
-      <h2>Is this call or message a scam?</h2>
+      <h2>{t("title_scam")}</h2>
       <Notice tone="info">
         Fake "IRDAI officers", pending-bonus offers, KYC links and claim "agents" cheat many policyholders. Paste an SMS,
         WhatsApp message or email, or type what a caller said, in English, Hinglish or Hindi. Nothing is stored.
       </Notice>
 
-      <Card title="The message">
+      <Card title={t("theMessage")}>
         <div className="row">
           {SAMPLES.map((s) => (
             <button key={s.name} type="button" className="secondary" disabled={busy}
@@ -51,7 +53,7 @@ export function ScamCheck() {
             placeholder="e.g. Caller said he is from IRDAI and my lapsed policy bonus of Rs 2 lakh will be released if I pay GST..." />
         </Field>
         <div className="row">
-          <button type="button" onClick={check} disabled={busy}>Check</button>
+          <button type="button" onClick={check} disabled={busy}>{t("check")}</button>
           {busy && <Spinner />}
         </div>
         <ErrorBox error={error} />
@@ -76,7 +78,7 @@ export function ScamCheck() {
           )}
 
           {(result.links.length > 0 || result.phone_numbers.length > 0) && (
-            <Card title="Links and numbers in the message">
+            <Card title={t("linksAndNumbers")}>
               <p className="small muted">Shown as text only: do not open them.</p>
               <ul className="plain">
                 {result.links.map((l) => (
@@ -90,7 +92,7 @@ export function ScamCheck() {
             </Card>
           )}
 
-          <Card title="What to do">
+          <Card title={t("whatToDo")}>
             <ul>{result.what_to_do.map((w) => <li key={w}>{w}</li>)}</ul>
             <h4>Where to report</h4>
             <ul className="plain">
@@ -105,7 +107,7 @@ export function ScamCheck() {
         </>
       )}
 
-      <Card title="Remember">
+      <Card title={t("remember")}>
         <ul>
           <li>IRDAI does not sell policies, announce bonuses or refund money. <RuleRefs ids={["SPURIOUS-01"]} /></li>
           <li>No one genuine asks you to pay a fee, tax or GST to release your own bonus, refund or claim.</li>

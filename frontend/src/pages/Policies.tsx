@@ -80,7 +80,7 @@ function SavedPolicyCard({ policy, onEdit, onDeleted }: { policy: SavedPolicy; o
 }
 
 export function Policies() {
-  const { health, policies, refreshPolicies } = useApp();
+  const { health, policies, refreshPolicies, t } = useApp();
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [saved, setSaved] = useState<string | null>(null);
@@ -133,7 +133,7 @@ export function Policies() {
 
   return (
     <div className="page">
-      <h2>My policies</h2>
+      <h2>{t("title_policies")}</h2>
       <Card title="Read a policy document">
         <p>Upload your policy schedule and wording (PDF). The schedule has your sum insured and dates; the wording has the limits.</p>
         {health?.ai_enabled && (

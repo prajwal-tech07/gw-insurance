@@ -3,13 +3,18 @@
 Uploaded documents are never stored: only the policy terms the user confirms.
 """
 
+import logging
 import sqlite3
-from collections.abc import Iterator
+from collections.abc import Callable, Iterator
 from contextlib import contextmanager
 from datetime import datetime
 
+from pydantic import ValidationError
+
 from app.config import db_path
 from app.models import Case, ComplaintData, PolicyTerms, PostHospData, SavedPolicy, VaultEntryData
+
+log = logging.getLogger(__name__)
 
 SCHEMA = """
 CREATE TABLE IF NOT EXISTS policies (
@@ -63,6 +68,17 @@ def connect() -> Iterator[sqlite3.Connection]:
         conn.close()
 
 
+def _readable(rows, parse: Callable):
+    """Parse each row; skip (and log) a row saved by an older version that no longer reads, instead of failing the list."""
+    out = []
+    for row in rows:
+        try:
+            out.append(parse(row))
+        except (ValidationError, ValueError) as exc:
+            log.warning("Skipped an unreadable saved row (id %s): %s", row["id"] if "id" in row.keys() else "?", exc)
+    return out
+
+
 # ---------------------------------------------------------------- policies
 
 def _policy(row: sqlite3.Row) -> SavedPolicy:
@@ -81,7 +97,8 @@ def create_policy(name: str, terms: PolicyTerms) -> SavedPolicy:
 
 def list_policies() -> list[SavedPolicy]:
     with connect() as conn:
-        return [_policy(r) for r in conn.execute("SELECT * FROM policies ORDER BY updated_at DESC, id DESC")]
+        rows = conn.execute("SELECT * FROM policies ORDER BY updated_at DESC, id DESC").fetchall()
+    return _readable(rows, _policy)
 
 
 def get_policy(policy_id: int) -> SavedPolicy | None:
@@ -118,7 +135,7 @@ def create_complaint(data: ComplaintData) -> int:
 def list_complaints() -> list[tuple[int, ComplaintData]]:
     with connect() as conn:
         rows = conn.execute("SELECT * FROM complaints ORDER BY id DESC").fetchall()
-    return [(r["id"], ComplaintData.model_validate_json(r["data_json"])) for r in rows]
+    return _readable(rows, lambda r: (r["id"], ComplaintData.model_validate_json(r["data_json"])))
 
 
 def get_complaint(complaint_id: int) -> ComplaintData | None:
@@ -152,8 +169,8 @@ def upsert_cases(cases: list[Case], source: str) -> int:
 
 def list_cases() -> list[Case]:
     with connect() as conn:
-        rows = conn.execute("SELECT data_json FROM cases ORDER BY id").fetchall()
-    return [Case.model_validate_json(r["data_json"]) for r in rows]
+        rows = conn.execute("SELECT id, data_json FROM cases ORDER BY id").fetchall()
+    return _readable(rows, lambda r: Case.model_validate_json(r["data_json"]))
 
 
 # ---------------------------------------------------------------- family vault
@@ -169,7 +186,7 @@ def create_vault_entry(data: VaultEntryData) -> int:
 def list_vault() -> list[tuple[int, VaultEntryData]]:
     with connect() as conn:
         rows = conn.execute("SELECT * FROM vault ORDER BY id").fetchall()
-    return [(r["id"], VaultEntryData.model_validate_json(r["data_json"])) for r in rows]
+    return _readable(rows, lambda r: (r["id"], VaultEntryData.model_validate_json(r["data_json"])))
 
 
 def update_vault_entry(entry_id: int, data: VaultEntryData) -> bool:
@@ -197,7 +214,7 @@ def create_post_hosp(data: PostHospData) -> int:
 def list_post_hosp() -> list[tuple[int, PostHospData]]:
     with connect() as conn:
         rows = conn.execute("SELECT * FROM post_hosp ORDER BY id DESC").fetchall()
-    return [(r["id"], PostHospData.model_validate_json(r["data_json"])) for r in rows]
+    return _readable(rows, lambda r: (r["id"], PostHospData.model_validate_json(r["data_json"])))
 
 
 def update_post_hosp(tracker_id: int, data: PostHospData) -> bool:

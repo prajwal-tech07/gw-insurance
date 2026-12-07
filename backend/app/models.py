@@ -131,7 +131,8 @@ class BillItem(BaseModel):
     description: str
     amount: float = Field(ge=0)
     category: BillCategory | None = None
-    irdai_list: IrdaiList | None = None
+    # None = let the classifier decide; "none" = the user says this line is not on any IRDAI list.
+    irdai_list: IrdaiList | Literal["none"] | None = None
 
 
 class ClassifiedItem(BillItem):
@@ -155,8 +156,9 @@ class ClaimInput(BaseModel):
     room_days: int = Field(default=1, ge=0)
     icu_days: int = Field(default=0, ge=0)
     hospital_differential_billing: bool = True
-    eligible_category_rent_per_day: float | None = None  # for "single private room" style limits
+    eligible_category_rent_per_day: float | None = Field(default=None, ge=0)  # for "single private room" style limits
     items: list[BillItem]
+    hospital_discount: float = Field(default=0, ge=0)  # taken off the whole bill by the hospital
     si_already_used: float = Field(default=0, ge=0)  # paid by this policy earlier this year
     deductible_already_met: float = Field(default=0, ge=0)  # super top-up: bills borne this year
 
@@ -166,8 +168,9 @@ class ItemResult(BaseModel):
     category: BillCategory
     irdai_list: IrdaiList | None = None
     billed: float
+    discount: float = 0  # this line's share of the hospital discount (you do not pay it)
     payable: float
-    deducted: float
+    deducted: float  # cut by the insurer: billed - discount - payable
     reasons: list[str] = Field(default_factory=list)
 
 
@@ -197,6 +200,7 @@ class WaitingStatus(BaseModel):
 
 class ClaimResult(BaseModel):
     total_billed: float
+    hospital_discount: float = 0
     insurer_pays: float
     you_pay: float
     payable_if_covered: float
@@ -229,6 +233,8 @@ class EstimateInput(BaseModel):
     icu_rent_per_day: float = Field(default=0, ge=0)
     hospital_differential_billing: bool = True
     room_options: list[RoomOption] = Field(min_length=1)
+    # For "single private room" style limits when no room option matches the category's name.
+    eligible_category_rent_per_day: float | None = Field(default=None, ge=0)
     items: list[BillItem] = Field(default_factory=list)  # every cost except room and ICU rent
 
 
@@ -255,6 +261,7 @@ class PolicyForClaim(BaseModel):
     terms: PolicyTerms
     si_already_used: float = Field(default=0, ge=0)
     deductible_already_met: float = Field(default=0, ge=0)
+    eligible_category_rent_per_day: float | None = Field(default=None, ge=0)  # if this policy's room limit is a category
 
 
 class PolicyPayout(BaseModel):
@@ -655,6 +662,7 @@ class ClassifyInput(BaseModel):
 class ParsedBill(BaseModel):
     items: list[ClassifiedItem]
     total: float
+    discount: float = 0  # discount lines found on the bill (not counted as items)
     skipped: list[str]
     warnings: list[str]
     overcharges: list[Issue] = Field(default_factory=list)

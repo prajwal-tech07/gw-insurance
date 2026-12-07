@@ -46,7 +46,7 @@ export function Rejection() {
 
   return (
     <div className="page">
-      <h2>Claim rejected or cut?</h2>
+      <h2>{t("title_rejection")}</h2>
       <Card title="1. The insurer's letter">
         <ConsentUpload accept=".pdf,.txt,.png,.jpg,.jpeg" label="Upload letter" busy={busy}
           onFile={(f) => wrap(async () => { const r = await api.readLetter(f); setLetter(r.text); })} />

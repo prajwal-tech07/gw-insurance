@@ -1,7 +1,7 @@
 from datetime import date
 from types import SimpleNamespace
 
-from app.analyzer.rejection import analyze, detect_reasons
+from app.analyzer.rejection import analyze, clause_cited, detect_reasons
 from app.complaints.drafter import draft
 from app.complaints.tracker import timeline
 from app.models import AnalyzeInput, ComplaintData, DraftInput
@@ -154,3 +154,44 @@ def test_tracker_deadlines_and_next_action():
     r = timeline(1, rejected, today=date(2026, 10, 12))
     assert r.deadlines[2].due == date(2027, 10, 10) and r.deadlines[0].status == "done"
     assert "10 Oct 2027" in r.next_action
+
+
+def test_dates_times_and_amounts_are_not_clauses():
+    assert not clause_cited("Date: 12.03.2026. Your claim is repudiated as the ailment is pre-existing.")
+    assert not clause_cited("The exclusion is applicable. Rs 12.50 was deducted at 10.30 am; 2.5% co-pay; 1.5 lakh.")
+    assert clause_cited("Rejected as per clause 4.2.") and clause_cited("Rejected under Section IV.")
+    assert clause_cited("As per 4.1.2 of the policy wording.") and clause_cited("Excluded under Code-Excl02.")
+    r = analyze(AnalyzeInput(letter_text="Date: 12.03.2026. Your claim is repudiated as the ailment is pre-existing "
+                                         "and was not disclosed in the proposal."))
+    assert not r.clause_cited and verdicts(r)["no_clause"] == "questionable"
+
+
+def test_first_30_days_rejection_is_judged_on_the_initial_waiting_period():
+    terms = policy(first_inception_date=date(2026, 1, 1))  # PED 36 months must not be used here
+    letter = "Claim rejected as hospitalisation occurred within the first 30 days of the policy."
+    inside = analyze(AnalyzeInput(letter_text=letter, terms=terms, admission_date=date(2026, 1, 20)))
+    after = analyze(AnalyzeInput(letter_text=letter, terms=terms, admission_date=date(2026, 5, 10)))
+    assert verdicts(inside)["waiting_period"] == "valid"
+    assert verdicts(after)["waiting_period"] == "likely_wrong"
+
+
+def test_waiting_period_without_a_named_period_compares_each_period():
+    letter = "Claim rejected under the waiting period, clause 3.2."
+    r = analyze(AnalyzeInput(letter_text=letter, terms=policy(first_inception_date=date(2024, 1, 1)),
+                             admission_date=date(2026, 6, 1)))
+    f = next(f for f in r.findings if f.reason_code == "waiting_period")
+    assert f.verdict == "not_sure" and "24-month specific-disease period has ended" in f.explanation
+    over = analyze(AnalyzeInput(letter_text=letter, terms=policy(first_inception_date=date(2020, 1, 1)),
+                                admission_date=date(2026, 6, 1)))
+    assert verdicts(over)["waiting_period"] == "likely_wrong"
+
+
+def test_missing_admission_date_is_not_replaced_by_today():
+    # Cover since 2021: counted to today it would pass the 60-month moratorium; without the admission date it must not.
+    terms = policy(first_inception_date=date(2021, 6, 1))
+    r = analyze(AnalyzeInput(letter_text="Claim repudiated for non-disclosure of pre-existing diabetes. Clause 4.1.",
+                             terms=terms))
+    f = next(f for f in r.findings if f.reason_code == "pre_existing_non_disclosure")
+    assert f.verdict == "questionable" and "Add the admission date" in f.explanation
+    w = analyze(AnalyzeInput(letter_text="Rejected under the 24 months waiting period, clause 4.2.", terms=terms))
+    assert verdicts(w)["waiting_period"] == "not_sure"

@@ -26,6 +26,7 @@ export function ClaimBreakdown({ result }: { result: ClaimResult }) {
     <div className="breakdown">
       <div className="stats">
         <Stat label={t("totalBill")} value={result.total_billed} />
+        {result.hospital_discount > 0 && <Stat label={t("discountStat")} value={result.hospital_discount} />}
         <Stat label={t("insurerPays")} value={result.insurer_pays} tone="good" />
         <Stat label={t("youPay")} value={result.you_pay} tone="bad" />
       </div>
@@ -75,7 +76,9 @@ export function ClaimBreakdown({ result }: { result: ClaimResult }) {
               <td>{categoryLabel[it.category]}{it.irdai_list && <> <Badge tone="warn">List {it.irdai_list}</Badge></>}</td>
               <td className="num">{inr(it.billed)}</td>
               <td className="num">{inr(it.payable)}</td>
-              <td className="small">{it.reasons.join("; ")}</td>
+              <td className="small">
+                {[...(it.discount > 0 ? [`Hospital discount share ${inr(it.discount)}`] : []), ...it.reasons].join("; ")}
+              </td>
             </tr>
           ))}
         </tbody>

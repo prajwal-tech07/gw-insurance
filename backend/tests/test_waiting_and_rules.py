@@ -74,3 +74,19 @@ def test_every_rule_has_a_source_and_unique_id():
         assert r.source.url.startswith("https://")
         assert r.plain and r.title
     assert get_rule("LIST-01").status == "in_force"
+
+
+def test_specific_disease_waiting_does_not_block_an_accident():
+    terms = policy(first_inception_date=date(2026, 3, 1))  # 6 months old, 24-month list incl. knee replacement
+    statuses = check_waiting(terms, date(2026, 9, 1), "knee replacement after road accident", is_accident=True)
+    s = by_name(statuses, "Specific disease")
+    assert s.status == "not_applicable" and "accident" in s.explanation
+    assert s.rule_ids == ["WAIT-ACCIDENT"]
+    assert all(x.status != "blocked" for x in statuses)
+    illness = by_name(check_waiting(terms, date(2026, 9, 1), "knee replacement"), "Specific disease")
+    assert illness.status == "blocked"
+
+
+def test_moratorium_rule_is_verified_from_the_master_circular():
+    rule = get_rule("MORA-60")
+    assert rule.status == "in_force" and "84/5/2024" in rule.source.reference

@@ -7,7 +7,7 @@ from pydantic import ValidationError
 
 from app.config import llm_enabled
 from app.extraction.benefits import find_benefits
-from app.extraction.heuristic import FIELDS, REVIEW_BELOW, Candidate, apply_candidate, extract_candidates
+from app.extraction.heuristic import FIELDS, REVIEW_BELOW, Candidate, apply_candidate, candidate_for_text, extract_candidates
 from app.extraction.llm import AIField, ai_extract, parse_ai_value
 from app.models import Citation, ExtractedField, ExtractionResult, PolicyTerms
 
@@ -40,6 +40,41 @@ def _same(a: Candidate, b: Candidate) -> bool:
     return _norm(a.display) == _norm(b.display)
 
 
+# Single-value fields whose quote can be re-read with the rule-based finders.
+CHECK_QUOTE = {"sum_insured", "room_rent", "icu_limit", "copay", "deductible", "cumulative_bonus", "initial_waiting",
+               "ped_waiting", "specific_waiting", "maternity_waiting", "pre_post", "first_inception_date",
+               "policy_period"}
+
+
+def _digits(text: str) -> set[str]:
+    return set(re.findall(r"\d+", text.replace(",", "")))
+
+
+def _check_quote(key: str, ai: Candidate, rule: Candidate | None,
+                 page: int) -> tuple[Candidate, str, str | None] | None:
+    """A real quote can still be paired with a value it does not say. Re-read the quote; None if it agrees."""
+    if key not in CHECK_QUOTE:
+        return None
+    said = candidate_for_text(key, ai.quote, page)
+    if said is not None and said.value is not None:
+        if _same(said, ai):
+            return None
+        note = (f"The AI read this as '{ai.display}', but the sentence it quoted says '{said.display}'. "
+                "Please confirm.")
+        said.quote = ai.quote
+        if rule and _same(rule, said):
+            return rule, "rules", note
+        said.confidence = min(said.confidence, 0.6)
+        return said, "ai", note
+    if _digits(ai.display) - _digits(ai.quote):
+        note = f"The AI's value '{ai.display}' is not in the sentence it quoted. Please confirm."
+        if rule:
+            return rule, "rules", note
+        ai.confidence = 0.3
+        return ai, "ai", note
+    return None
+
+
 def _merge(key: str, rule: Candidate | None, ai_raw: AIField | None, pages: list[str]) -> tuple[Candidate | None, str, str | None]:
     """Pick the value for one field. Returns (candidate, source, note)."""
     ai = parse_ai_value(key, ai_raw.value) if ai_raw and ai_raw.value.strip() else None
@@ -47,6 +82,9 @@ def _merge(key: str, rule: Candidate | None, ai_raw: AIField | None, pages: list
 
     if ai and verified_page is not None:
         ai.page, ai.quote = verified_page, ai_raw.quote
+        checked = _check_quote(key, ai, rule, verified_page)
+        if checked is not None:
+            return checked
         if rule and _same(rule, ai):
             rule.confidence = max(rule.confidence, 0.97)
             return rule, "ai+rules", None

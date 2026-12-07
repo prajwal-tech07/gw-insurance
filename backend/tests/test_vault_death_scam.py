@@ -228,6 +228,10 @@ def test_samples():
     ("आपका बोनस लंबित है। राशि प्राप्त करने के लिए जीएसटी शुल्क जमा करें।", "pay_to_receive"),
     ("Your bonus of Rs 3 lakh is pending. Pay GST of Rs 5,000 to release it.", "pay_to_receive"),  # two sentences
     ("Sir aapka OTP bata dijiye, refund process ho jayega", "otp_request"),
+    # Reassurance is not a warning: "don't worry" must not hide the request that follows.
+    ("Don't worry sir, please share the OTP you received to release your bonus.", "otp_request"),
+    ("Do not panic, just tell me the OTP and the refund will be processed.", "otp_request"),
+    ("Chinta mat kijiye, OTP bata dijiye", "otp_request"),
     ("Please install AnyDesk so our team can help with your claim", "remote_access"),
     ("Scan this QR code to receive your refund of Rs 4,999.", "qr_to_receive"),
     ("This is CBI. A case registered against your Aadhaar. You will be arrested today.", "digital_arrest"),
@@ -251,6 +255,10 @@ def test_red_flags(text, code):
     "Your premium of Rs 18,450 incl. GST is due on 31 Mar 2027. Please share your feedback on our service.",
     "Please update your address with pin code in your policy records.",
     "Your premium of Rs 18,450 incl. GST is due. Pay on our app to protect your no-claim bonus.",
+    "Sample Insurance will never call you to share your OTP or PIN.",
+    "Nobody from our company will ask you to share your password.",
+    "Kripya apna OTP kisi ko na batayein.",
+    "अपना ओटीपी किसी को न बताएं।",
 ])
 def test_genuine_messages_stay_low(text):
     assert flags(text) == ("low", set())

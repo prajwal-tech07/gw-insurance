@@ -62,3 +62,13 @@ def test_model_cross_validated_accuracy():
     scores = cross_val_score(build_model(), texts, labels,
                              cv=StratifiedKFold(n_splits=5, shuffle=True, random_state=0))
     assert scores.mean() >= 0.80
+
+
+def test_user_can_override_the_irdai_list_match():
+    auto = classify_item(BillItem(description="Gloves sterile", amount=500))
+    assert auto.irdai_list == "I" and not auto.payable_separately
+    # The user knows better (e.g. the policy pays these): "none" means not on any list.
+    cleared = classify_item(BillItem(description="Gloves sterile", amount=500, irdai_list="none"))
+    assert cleared.irdai_list is None and cleared.payable_separately and "not on an IRDAI list" in cleared.reason
+    forced = classify_item(BillItem(description="Hospital kit", amount=300, irdai_list="II"))
+    assert forced.irdai_list == "II" and not forced.payable_separately and "you chose" in forced.reason

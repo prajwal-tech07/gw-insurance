@@ -4,6 +4,7 @@ The AI never does this maths. Every rupee deducted is recorded as a Step with th
 rule it came from, so the result can always answer "why Rs X?".
 
 Order of steps:
+ 0. hospital discount                   (shared across the lines in proportion)
  1. waiting periods / exclusions        (can block the claim)
  2. IRDAI List I-IV items removed
  3. room-rent limit + proportionate cut on associate expenses only
@@ -11,7 +12,12 @@ Order of steps:
  5. sub-limit for the procedure
  6. deductible and co-pay               (order set per policy)
  7. sum insured (+ bonus) cap
+
+Steps 0-4 work line by line (`line_level`); steps 5-7 work on the claim total
+(`claim_level`). The multi-policy optimiser uses the two halves separately.
 """
+
+from dataclasses import dataclass
 
 from app.engine.classifier import classify_item
 from app.engine.text import matching_terms, significant_words
@@ -28,6 +34,7 @@ from app.models import (
     RoomLimit,
     Step,
     SubLimit,
+    WaitingStatus,
 )
 
 # Charges that move with the room category (IRDAI "associate medical expenses").
@@ -61,8 +68,14 @@ def sub_limit_cap(sub: SubLimit, sum_insured: float) -> float | None:
 class _Line:
     def __init__(self, item: ClassifiedItem):
         self.item = item
+        self.discount = 0.0
         self.payable = item.amount
         self.reasons: list[str] = []
+
+    @property
+    def net(self) -> float:
+        """What the hospital charges for this line after its share of the discount."""
+        return self.item.amount - self.discount
 
     def cut(self, amount: float, reason: str) -> None:
         amount = min(amount, self.payable)
@@ -76,20 +89,61 @@ class _Line:
             category=self.item.category,
             irdai_list=self.item.irdai_list,
             billed=round(self.item.amount, 2),
+            discount=round(self.discount, 2),
             payable=round(self.payable, 2),
-            deducted=round(self.item.amount - self.payable, 2),
+            deducted=round(self.net - self.payable, 2),
             reasons=self.reasons,
         )
 
 
-def calculate_claim(terms: PolicyTerms, claim: ClaimInput) -> ClaimResult:
+@dataclass
+class LineLevel:
+    """The bill after the line-by-line steps (discount, waiting periods, lists, room, ICU)."""
+
+    lines: list[_Line]
+    steps: list[Step]
+    issues: list[Issue]
+    waiting: list[WaitingStatus]
+    blocked: bool
+    gross: float
+    discount: float
+    ratio: float | None = None
+    eligible: float | None = None
+    actual_per_day: float | None = None
+
+    @property
+    def payable(self) -> float:
+        return sum(line.payable for line in self.lines)
+
+    @property
+    def net(self) -> float:
+        return self.gross - self.discount
+
+
+def line_level(terms: PolicyTerms, claim: ClaimInput) -> LineLevel:
     steps: list[Step] = []
     issues: list[Issue] = []
     lines = [_Line(classify_item(i)) for i in claim.items]
-    total_billed = sum(line.item.amount for line in lines)
+    gross = sum(line.item.amount for line in lines)
 
     def running() -> float:
         return sum(line.payable for line in lines)
+
+    # 0. Hospital discount ------------------------------------------------------
+    discount = claim.hospital_discount
+    if discount > gross:
+        issues.append(Issue(level="warn", code="discount_too_big",
+                            message=(f"The discount ({rupees(discount)}) is more than the bill ({rupees(gross)}). "
+                                     "Check the amounts; only the bill amount is counted.")))
+        discount = gross
+    if discount > 0:
+        for line in lines:
+            line.discount = discount * line.item.amount / gross
+            line.payable = line.net
+        steps.append(Step(name="Hospital discount",
+                          detail=(f"The hospital took {rupees(discount)} off the bill. It is shared across the lines "
+                                  "in proportion; you do not pay it and the insurer does not either."),
+                          deducted=round(discount, 2), running_total=round(running(), 2)))
 
     # 1. Waiting periods and exclusions --------------------------------------
     waiting = check_waiting(terms, claim.admission_date, claim.diagnosis, claim.is_accident, claim.is_pre_existing)
@@ -146,8 +200,11 @@ def calculate_claim(terms: PolicyTerms, claim: ClaimInput) -> ClaimResult:
                             rule_ids=["LIST-01"]))
 
     # 3. Room rent and proportionate deduction --------------------------------
+    # The room's tariff (before any discount) decides which room category was chosen;
+    # the insurer then pays the room up to the limit and the associate charges at the ratio.
     room_lines = [l for l in lines if l.item.category == BillCategory.room_rent and l.payable > 0]
     room_total = sum(l.payable for l in room_lines)
+    room_tariff = sum(l.item.amount for l in room_lines)
     actual_per_day = eligible = None
     ratio = None
     if room_total > 0:
@@ -155,7 +212,7 @@ def calculate_claim(terms: PolicyTerms, claim: ClaimInput) -> ClaimResult:
             issues.append(Issue(level="warn", code="room_days_missing",
                                 message="Room rent is billed but the number of room days is 0. Enter the days."))
         else:
-            actual_per_day = room_total / claim.room_days
+            actual_per_day = room_tariff / claim.room_days
     if terms.room_rent_waiver:
         if room_total > 0:
             issues.append(Issue(level="info", code="room_waiver",
@@ -169,9 +226,11 @@ def calculate_claim(terms: PolicyTerms, claim: ClaimInput) -> ClaimResult:
 
     if eligible is not None and actual_per_day is not None and actual_per_day > eligible:
         ratio = eligible / actual_per_day
+        allowed = min(room_total, eligible * claim.room_days)
+        keep = allowed / room_total
         before = running()
         for l in room_lines:
-            l.cut(l.payable * (1 - ratio),
+            l.cut(l.payable * (1 - keep),
                   f"Room rent above your limit of {rupees(eligible)}/day (you chose {rupees(actual_per_day)}/day)")
         steps.append(Step(name="Room rent limit",
                           detail=f"Eligible {rupees(eligible)}/day x {claim.room_days} days; room chosen {rupees(actual_per_day)}/day",
@@ -212,9 +271,17 @@ def calculate_claim(terms: PolicyTerms, claim: ClaimInput) -> ClaimResult:
                                   deducted=round(before - running(), 2), running_total=round(running(), 2),
                                   rule_ids=["PROP-02"]))
 
-    # Claim-level steps start here
-    payable = running()
+    return LineLevel(lines=lines, steps=steps, issues=issues, waiting=waiting, blocked=blocked, gross=gross,
+                     discount=discount, ratio=ratio, eligible=eligible, actual_per_day=actual_per_day)
 
+
+def claim_level(terms: PolicyTerms, claim: ClaimInput, payable: float, steps: list[Step], issues: list[Issue], *,
+                deductible: float | None = None, available: float | None = None) -> float:
+    """Sub-limit, deductible, co-pay and cover limit on an admissible amount. Records steps and issues.
+
+    `deductible` and `available` override what is left of this policy's deductible and cover
+    (the optimiser passes them when other policies have already paid part of the bill).
+    """
     # 5. Sub-limit --------------------------------------------------------------
     if claim.diagnosis:
         caps = []
@@ -232,9 +299,10 @@ def calculate_claim(terms: PolicyTerms, claim: ClaimInput) -> ClaimResult:
                                   deducted=round(cut, 2), running_total=round(payable, 2)))
 
     # 6. Deductible and co-pay --------------------------------------------------
-    deductible = terms.deductible
-    if terms.policy_kind == "super_top_up":
-        deductible = max(0.0, deductible - claim.deductible_already_met)
+    if deductible is None:
+        deductible = terms.deductible
+        if terms.policy_kind == "super_top_up":
+            deductible = max(0.0, deductible - claim.deductible_already_met)
 
     copay_applies = terms.copay_percent > 0
     if copay_applies and terms.copay_min_age is not None:
@@ -266,27 +334,34 @@ def calculate_claim(terms: PolicyTerms, claim: ClaimInput) -> ClaimResult:
         payable = apply_deductible(apply_copay(payable))
 
     # 7. Sum insured cap ----------------------------------------------------------
-    available = max(0.0, terms.sum_insured + terms.cumulative_bonus_amount - claim.si_already_used)
+    if available is None:
+        available = max(0.0, terms.sum_insured + terms.cumulative_bonus_amount - claim.si_already_used)
     if payable > available:
         cut = payable - available
         payable = available
         steps.append(Step(name="Sum insured limit",
                           detail=f"Only {rupees(available)} of cover is left this year",
                           deducted=round(cut, 2), running_total=round(payable, 2)))
+    return payable
 
-    payable = round(payable, 2)
-    insurer_pays = 0.0 if blocked else payable
+
+def calculate_claim(terms: PolicyTerms, claim: ClaimInput) -> ClaimResult:
+    lv = line_level(terms, claim)
+    steps, issues = lv.steps, lv.issues
+    payable = round(claim_level(terms, claim, lv.payable, steps, issues), 2)
+    insurer_pays = 0.0 if lv.blocked else payable
     return ClaimResult(
-        total_billed=round(total_billed, 2),
+        total_billed=round(lv.gross, 2),
+        hospital_discount=round(lv.discount, 2),
         insurer_pays=insurer_pays,
-        you_pay=round(total_billed - insurer_pays, 2),
+        you_pay=round(lv.net - insurer_pays, 2),
         payable_if_covered=payable,
-        blocked=blocked,
-        proportion_applied=round(ratio, 4) if ratio is not None else None,
-        eligible_room_rent_per_day=round(eligible, 2) if eligible is not None else None,
-        actual_room_rent_per_day=round(actual_per_day, 2) if actual_per_day is not None else None,
-        items=[l.result() for l in lines],
+        blocked=lv.blocked,
+        proportion_applied=round(lv.ratio, 4) if lv.ratio is not None else None,
+        eligible_room_rent_per_day=round(lv.eligible, 2) if lv.eligible is not None else None,
+        actual_room_rent_per_day=round(lv.actual_per_day, 2) if lv.actual_per_day is not None else None,
+        items=[l.result() for l in lv.lines],
         steps=steps,
         issues=issues,
-        waiting=waiting,
+        waiting=lv.waiting,
     )

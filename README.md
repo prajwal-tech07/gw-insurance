@@ -14,8 +14,8 @@ policyholders challenge the wrong ones.
 |---|---|
 | **My policies** | Reads a policy PDF. Every term comes with the page and exact sentence it was found in; uncertain ones are flagged for review. Also finds **benefits people forget to use** (free health check-up, teleconsult, AYUSH, home treatment, restore, ambulance, pre/post-hospitalisation...), each with its page and quote; a benefit mentioned only in an exclusion is shown as not covered. Saved policies show a **renewal guard** (renew-by date, grace period, what a lapse would cost, unused yearly benefits, a premium-rise check for senior citizens, calendar reminders as an .ics file) and live waiting-period and moratorium status. |
 | **Before admission** | Enter the hospital estimate and room options; see what the insurer pays for each room, why a pricier room costs far more than the extra rent, and questions to ask the TPA desk. |
-| **Bill check** | Reads a final bill (PDF/CSV/text/photo), classifies each line, matches IRDAI Lists I-IV, flags lines billed twice, and works out the payout step by step with the rule behind every cut. Also tracks post-hospitalisation bills after discharge (countdown, running total, bills outside the window). |
-| **Several policies** | Company + personal + super top-up: tries every claim order and finds the one that leaves you paying least and protects your no-claim bonus. |
+| **Bill check** | Reads a final bill (PDF/CSV/text/photo), classifies each line, matches IRDAI Lists I-IV (you can override a wrong match), flags lines billed twice, takes the hospital's discount off first, and works out the payout step by step with the rule behind every cut. Handles category room limits ("single private room"), cover already used this year and a super top-up's deductible already met. Also tracks post-hospitalisation bills after discharge (countdown, running total, bills outside the window). |
+| **Several policies** | Company + personal + super top-up: tries every claim order and finds the one that leaves you paying least and protects your no-claim bonus. Settles line by line: each policy pays only the unpaid part of the items it covers itself, then applies its own co-pay, deductible and cover left. |
 | **Rejected / cut claim** | Reads the insurer's letter, judges each reason (likely wrong / questionable / valid) against date-versioned IRDAI rules, and shows similar consumer court rulings. |
 | **Complaints** | Drafts the insurer grievance letter, Bima Bharosa text and Ombudsman complaint, then tracks the 14-day / 1-month / 1-year deadlines. |
 | **Family vault** | Every policy the family holds (life, health, accident, vehicle, home...) in one place, checked for a missing nominee or policy number, premiums due or lapsed (with the IRDAI grace period for life and health), the 3-year rule for life policies, loan assignments and where the papers are. Builds a family emergency sheet (copy, download, print) and one calendar file for every due date. |
@@ -24,7 +24,8 @@ policyholders challenge the wrong ones.
 | **Court cases** | 12 real consumer commission rulings with sources; import more from CSV. |
 | **Rules & checklist** | Every IRDAI/Ombudsman rule used, with dates, status and source; documents to collect. |
 
-English and Hindi labels. Works on phones.
+English and Hindi (navigation, page headings, main buttons and form labels; longer explanations are in English).
+Works on phones.
 
 ## Quick start
 
@@ -75,9 +76,12 @@ Letter     -> reason detector -> verdicts against dated IRDAI rules + similar co
 ```
 
 - **The AI reads, the code calculates.** Payouts are never computed by a model. The engine applies,
-  in order: waiting periods → IRDAI List I-IV items → room-rent limit and proportionate cut (only on
+  in order: hospital discount → waiting periods (the initial and specific-disease periods do not apply
+  to accidents) → IRDAI List I-IV items → room-rent limit and proportionate cut (only on
   nursing/doctor/OT, never medicines, implants, tests or ICU) → ICU limit → sub-limit → deductible
-  and co-pay (order set per policy) → sum insured + bonus.
+  and co-pay (order set per policy) → sum insured + bonus. Each AI value must come with a quote found
+  in the PDF, and the quote is re-read by the rule-based reader: if it says something else, the
+  quote's value is used and the field is flagged.
 - **Rules with dates.** `backend/app/rules/irdai_rules.json` stores each rule with its start/end
   date and source; the version in force on the admission date is used (e.g. the moratorium changed
   from 96 to 60 months on 1 Apr 2024; the Ombudsman cap from Rs 30 lakh to Rs 50 lakh on 10 Nov 2023).
@@ -85,15 +89,16 @@ Letter     -> reason detector -> verdicts against dated IRDAI rules + similar co
   saves, complaint trackers and family vault entries are kept, in a local SQLite file (`backend/claimsaathi.db`).
 - **Renewals, vault, death claims and scams use the same approach:** plain rules, each tied to a dated
   rule in `irdai_rules.json`. The health and policyholder-protection Master Circulars (29 May 2024 and
-  5 Sep 2024) were checked in their own text for grace periods, renewal, portability, the 3-year rule,
-  death claim timelines, nomination, unclaimed amounts and spurious calls; those rules are `in_force`.
-  The senior-citizen premium cap, the suicide clause and the beneficial-nominee rule are `reported`.
+  5 Sep 2024) were checked in their own text for grace periods, renewal, portability, the 60-month
+  moratorium, the 3-year rule, death claim timelines, nomination, unclaimed amounts and spurious calls;
+  those rules are `in_force`. The senior-citizen premium cap, the suicide clause, the beneficial-nominee
+  rule, the 36-month pre-existing disease cap and the accident carve-out from waiting periods are `reported`.
 
 ## Tests and accuracy
 
 ```bash
 cd backend
-.venv/Scripts/python -m pytest -q                 # 188 tests (use .venv/bin/python on macOS/Linux)
+.venv/Scripts/python -m pytest -q                 # 211 tests (use .venv/bin/python on macOS/Linux)
 .venv/Scripts/python -m app.evaluation.run_eval   # engine vs actual settlements
 .venv/Scripts/python -m app.evaluation.classifier_eval
 ```
@@ -142,7 +147,7 @@ backend/app/
   evaluation/    accuracy tools and test claims
   data/          IRDAI Lists I-IV, classifier training lines, document checklist, other cover after a death
   main.py        FastAPI app (also serves the built frontend)
-backend/tests/   188 tests
+backend/tests/   211 tests
 frontend/src/    React + TypeScript: pages/, components/, api.ts, types.ts, i18n.ts
 ```
 
@@ -154,6 +159,11 @@ frontend/src/    React + TypeScript: pages/, components/, api.ts, types.ts, i18n
   before relying on one in a dispute. The 2020 proportionate-deduction norms were verified from the
   draft circular plus news reports of the final version.
 - Pre/post-hospitalisation expenses and restore benefits are not yet part of the payout maths.
+- A hospital discount is shared across all bill lines in proportion. If the hospital discounted only
+  some items (e.g. medicines), enter those lines at their discounted amount instead.
+- When several policies pay one bill, the engine assumes each insurer settles the unpaid part of each
+  line under its own terms (IRDAI's multiple-policy rule). Insurers can differ in practice: keep every
+  settlement letter.
 - The case database is small (12 cases, mostly policyholder wins); treat its numbers as indicative.
 - The benefits finder reads wording, not your schedule: a benefit the wording offers may still be an
   add-on you did not buy, and amounts set "as per the schedule" are not shown. Each benefit shows its

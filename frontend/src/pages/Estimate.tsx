@@ -5,7 +5,7 @@ import { ClaimDetails, defaultDetails } from "../components/ClaimDetails";
 import { ItemsEditor } from "../components/ItemsEditor";
 import { PolicyPicker } from "../components/PolicyPicker";
 import { Badge, Card, CopyButton, Disclaimer, ErrorBox, Field, Notice, Spinner } from "../components/ui";
-import { categoryLabel, inr, num, pct } from "../format";
+import { categoryLabel, inr, num, numOrNull, pct } from "../format";
 import { useApp } from "../state";
 import type { BillItem, EstimateResult, RoomOption, SavedPolicy } from "../types";
 
@@ -24,6 +24,7 @@ export function Estimate() {
   const [policy, setPolicy] = useState<SavedPolicy | null>(null);
   const [details, setDetails] = useState(defaultDetails);
   const [icuRent, setIcuRent] = useState(0);
+  const [categoryRent, setCategoryRent] = useState<number | null>(null);
   const [rooms, setRooms] = useState<RoomOption[]>([
     { name: "Single private AC room", rent_per_day: 6000 },
     { name: "Twin sharing room", rent_per_day: 4000 },
@@ -39,7 +40,7 @@ export function Estimate() {
     setBusy(true); setError(null);
     try {
       const r = await api.estimate({
-        terms: policy.terms, ...details, icu_rent_per_day: icuRent,
+        terms: policy.terms, ...details, icu_rent_per_day: icuRent, eligible_category_rent_per_day: categoryRent,
         room_options: rooms.filter((r) => r.name.trim()), items: items.filter((i) => i.description.trim()),
       });
       setResult(r);
@@ -53,12 +54,18 @@ export function Estimate() {
 
   return (
     <div className="page">
-      <h2>Before admission: what will I pay?</h2>
+      <h2>{t("title_estimate")}</h2>
       <Card title="1. Policy and treatment">
         <PolicyPicker value={policy} onChange={setPolicy} />
         <ClaimDetails value={details} onChange={setDetails} />
         {details.icu_days > 0 && (
           <Field label="ICU charge per day (₹)"><input type="number" min={0} value={icuRent} onChange={(e) => setIcuRent(num(e.target.value))} /></Field>
+        )}
+        {policy?.terms.room_rent.kind === "category" && !policy.terms.room_rent_waiver && (
+          <Field label={t("categoryRent")}
+            hint={`${policy.terms.room_rent.category ? `${policy.terms.room_rent.category}. ` : ""}${t("categoryRentEstimateHint")}`}>
+            <input type="number" min={0} value={categoryRent ?? ""} onChange={(e) => setCategoryRent(numOrNull(e.target.value))} />
+          </Field>
         )}
       </Card>
 

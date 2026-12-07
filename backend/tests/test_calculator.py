@@ -141,3 +141,26 @@ def test_possible_exclusion_warns():
     terms = policy(exclusions=["Obesity / weight control treatment"])
     r = calculate_claim(terms, claim(diagnosis="Bariatric surgery for morbid obesity"))
     assert any(i.code == "possible_exclusion" for i in r.issues)
+
+
+def test_hospital_discount_is_taken_off_before_the_insurer_pays():
+    items = [BillItem(description="Surgeon fees", amount=60_000), BillItem(description="Pharmacy charges", amount=40_000)]
+    r = calculate_claim(policy(), claim(items=items, room_days=0, hospital_discount=10_000))
+    assert r.total_billed == 100_000 and r.hospital_discount == 10_000
+    assert r.insurer_pays == 90_000 and r.you_pay == 0
+    assert r.steps[0].name == "Hospital discount"
+    assert [i.discount for i in r.items] == [6_000, 4_000] and all(i.deducted == 0 for i in r.items)
+
+
+def test_discount_does_not_lower_the_room_category_chosen():
+    # Room tariff 6,000/day vs 5,000 eligible; a 10% discount does not change the room chosen.
+    r = calculate_claim(policy(), claim(hospital_discount=13_480))
+    assert r.actual_room_rent_per_day == 6_000 and r.proportion_applied == pytest.approx(5 / 6, abs=1e-4)
+    room = next(i for i in r.items if i.description.startswith("Room"))
+    assert room.payable == pytest.approx(15_000, abs=0.01)  # 16,200 after discount, capped at 5,000 x 3
+
+
+def test_user_marks_a_list_item_as_payable():
+    items = [BillItem(description="Gloves sterile", amount=500, irdai_list="none")]
+    r = calculate_claim(policy(), claim(items=items, room_days=0))
+    assert r.insurer_pays == 500

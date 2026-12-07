@@ -1,11 +1,12 @@
 import type {
-  Alert, AnalysisResult, BenefitInfo, BillItem, Case, Checklist, ClaimInput, ClaimResult, ClassifiedItem, Complaint,
-  ComplaintData, DeathClaimInput, DeathClaimResult, DraftInput, DraftResult, EstimateInput, EstimateResult,
+  AdequacyInput, AdequacyResult, Alert, AnalysisResult, BuyInput, BuyResult, ChangeInput, EligibilityFacts,
+  EndorseSaved, EndorsementRequest, EndorsementResult, Journey, Plan, PolicyVersion, Quote, QuoteInput, ChangeResult, EligibilityInput, EligibilityResult, Rulebook, BenefitInfo, BillItem, Case, Checklist, ClaimInput, ClaimResult, ClassifiedItem, Complaint,
+  ComplaintData, ContinuityInput, ContinuityResult, DisclosureInput, DisclosureResult, DraftInput, DraftResult, EstimateInput, EstimateResult,
   ExtractionResult, Health, OptimizeResult, ParsedBill, PolicyForClaim, PolicyTerms, PostHospData, PostHospTracker, PrecedentSearchResult,
-  RenewalStatus, Rule, SavedPolicy, ScamResult, VaultEntry, VaultEntryData, VaultSummary, WaitingStatus,
+  ParsedSettlement, RenewalStatus, Rule, SavedPolicy, SettlementAudit, SettlementAuditInput, WaitingStatus,
 } from "./types";
 
-export type SampleName = "bill" | "partial-letter" | "rejection-letter" | "scam-bonus" | "scam-kyc" | "genuine-renewal";
+export type SampleName = "bill" | "partial-letter" | "rejection-letter" | "settlement";
 
 export class ApiError extends Error {}
 
@@ -99,6 +100,25 @@ export const api = {
   renewal: (body: { terms: PolicyTerms; current_premium?: number | null; renewal_premium?: number | null; oldest_member_age?: number | null }) =>
     send<RenewalStatus>("POST", "/api/renewal", body),
   renewalIcsUrl: (id: number) => `/api/policies/${id}/renewal.ics`,
+  rulebook: (terms: PolicyTerms) => send<Rulebook>("POST", "/api/policy/rulebook", terms),
+  eligibility: (body: EligibilityInput) => send<EligibilityResult>("POST", "/api/policy/eligibility", body),
+  policyChange: (body: ChangeInput) => send<ChangeResult>("POST", "/api/policy/change", body),
+  adequacy: (body: AdequacyInput) => send<AdequacyResult>("POST", "/api/policy/adequacy", body),
+  endorsePreview: (terms: PolicyTerms, request: EndorsementRequest) =>
+    send<EndorsementResult>("POST", "/api/policy/endorse", { terms, request }),
+  endorseSaved: (id: number, request: EndorsementRequest) => send<EndorseSaved>("POST", `/api/policies/${id}/endorse`, request),
+  versions: (id: number) => get<PolicyVersion[]>(`/api/policies/${id}/versions`),
+  savedEligibility: (id: number, facts: EligibilityFacts) =>
+    send<EligibilityResult>("POST", `/api/policies/${id}/eligibility`, facts),
+
+  plans: () => get<Plan[]>("/api/plans"),
+  createPlan: (plan: Plan) => send<Plan>("POST", "/api/plans", plan),
+  updatePlan: (plan: Plan) => send<Plan>("PUT", `/api/plans/${plan.id}`, plan),
+  deletePlan: (id: string) => send<{ deleted: string }>("DELETE", `/api/plans/${id}`, {}),
+  resetPlans: () => send<Plan[]>("POST", "/api/plans/reset", {}),
+  quote: (planId: string, body: QuoteInput) => send<Quote>("POST", `/api/plans/${planId}/quote`, body),
+  buy: (planId: string, body: BuyInput) => send<BuyResult>("POST", `/api/plans/${planId}/buy`, body),
+  journey: (planId: string) => get<Journey>(`/api/plans/${planId}/journey`),
 
   parseBillFile: (file: File) => upload<ParsedBill>("/api/bills/parse", file),
   parseBillText: (text: string) => send<ParsedBill>("POST", "/api/bills/parse-text", { text }),
@@ -118,17 +138,15 @@ export const api = {
   updateComplaint: (id: number, body: ComplaintData) => send<Complaint>("PUT", `/api/complaints/${id}`, body),
   deleteComplaint: (id: number) => send<{ deleted: number }>("DELETE", `/api/complaints/${id}`, {}),
 
-  vault: () => get<VaultSummary>("/api/vault"),
-  createVaultEntry: (body: VaultEntryData) => send<VaultEntry>("POST", "/api/vault", body),
-  updateVaultEntry: (id: number, body: VaultEntryData) => send<VaultEntry>("PUT", `/api/vault/${id}`, body),
-  deleteVaultEntry: (id: number) => send<{ deleted: number }>("DELETE", `/api/vault/${id}`, {}),
-  vaultIcsUrl: "/api/vault/calendar.ics",
-  deathClaim: (body: DeathClaimInput) => send<DeathClaimResult>("POST", "/api/death-claim", body),
+  parseSettlement: (text: string) => send<ParsedSettlement>("POST", "/api/settlement/parse", { text }),
+  auditSettlement: (body: SettlementAuditInput) => send<SettlementAudit>("POST", "/api/settlement/audit", body),
+  samplePolicyTerms: () => get<PolicyTerms>("/api/samples/policy-terms"),
+  disclosure: (body: DisclosureInput) => send<DisclosureResult>("POST", "/api/disclosure", body),
+  continuity: (body: ContinuityInput) => send<ContinuityResult>("POST", "/api/continuity", body),
   postHosp: () => get<PostHospTracker[]>("/api/post-hosp"),
   createPostHosp: (body: PostHospData) => send<PostHospTracker>("POST", "/api/post-hosp", body),
   updatePostHosp: (id: number, body: PostHospData) => send<PostHospTracker>("PUT", `/api/post-hosp/${id}`, body),
   deletePostHosp: (id: number) => send<{ deleted: number }>("DELETE", `/api/post-hosp/${id}`, {}),
-  scamCheck: (text: string) => send<ScamResult>("POST", "/api/scam-check", { text }),
 
   allCases: () => get<Case[]>("/api/precedents/all"),
   searchCases: (q: string, reason = "") =>

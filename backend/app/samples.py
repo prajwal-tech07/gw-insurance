@@ -151,24 +151,50 @@ Hence the claim stands repudiated.
 """
 
 
-SAMPLE_SCAM_BONUS = """SAMPLE MESSAGE - FICTIONAL - FOR TESTING CLAIMSAATHI ONLY
-Dear Policyholder, this is Mr. Sharma, Senior Officer, IRDAI Department, New Delhi.
-Your lapsed policy bonus of Rs 3,85,000 is pending for release.
-To release the amount, pay GST and processing charges of Rs 12,500 within 24 hours to UPI ID sample.refund@ybl.
-Call 90000 00000. Aapka paisa turant account mein aa jayega.
+SAMPLE_SETTLEMENT = """SAMPLE LETTER - FICTIONAL INSURER - FOR TESTING CLAIMSAATHI ONLY
+Suraksha Sample General Insurance Co. Ltd. - Claim Settlement Letter
+Claim No: SAMPLE-CL-7781    Policy No: SAMPLE/HS/000123
+Patient: A. Sample    Hospital: City Care Hospital    Date of Admission: 11/09/2026
+
+Claimed amount: Rs. 1,53,900
+Approved amount: Rs. 1,07,967
+
+Deduction details
+Particulars                    Billed      Deducted    Reason
+Room Rent - Single AC Room     18,000      3,000       Room rent exceeds eligible limit of Rs 5,000 per day
+Nursing Charges                6,000       1,000       Proportionate deduction
+Surgeon Fees                   50,000      8,333       Proportionate deduction
+Surgeon Fees                   50,000      12,900      Reasonable and customary charges
+Anaesthetist Fees              12,000      2,000       Proportionate deduction
+OT Charges                     20,000      3,333       Proportionate deduction
+Pharmacy - Medicines           30,000      5,000       Proportionate deduction
+Laboratory Investigations      10,000      1,667       Proportionate deduction
+Surgical Consumables           4,500       4,500       Non-medical items
+Gloves Sterile                 500         500         Non-payable item
+Admission Kit                  300         300         Non-payable item
+Registration Charges           500         500         Non-payable item
+Attendant Food                 900         900         Non-payable item
+Total deductions                           43,933
+
+The claim has been settled as per policy terms and conditions.
 """
 
-SAMPLE_SCAM_KYC = """SAMPLE MESSAGE - FICTIONAL - FOR TESTING CLAIMSAATHI ONLY
-Your health policy will be blocked today as KYC is pending. Update KYC immediately: http://bit.ly/sample-kyc-update
-or install our app from http://sample-bima-kyc.xyz/update.apk
-Our executive will call you; share the OTP you receive to verify.
-"""
 
-SAMPLE_GENUINE_RENEWAL = """SAMPLE MESSAGE - FICTIONAL - FOR TESTING CLAIMSAATHI ONLY
-Dear A. Sample, your policy SAMPLE/HS/000123 with Suraksha Sample General Insurance is due for renewal on 31-03-2027.
-Premium: Rs 18,450 (incl. GST). Renew on our official website or app, or call the number on your policy document.
-Never share your OTP or PIN with anyone. IRDAI Regn. No. 000.
-"""
+def sample_terms():
+    """The terms of the sample policy (as in the sample PDF), for the demo flows."""
+    from datetime import date
+
+    from app.models import PolicyTerms, RoomLimit, WaitingPeriods
+
+    return PolicyTerms(
+        policy_name="Family Health Shield (Sample)", insurer="Suraksha Sample General Insurance Co. Ltd.",
+        sum_insured=500_000, cumulative_bonus_amount=50_000,
+        room_rent=RoomLimit(kind="percent_of_si", percent=1, amount=5_000),
+        waiting=WaitingPeriods(initial_days=30, pre_existing_months=36, specific_disease_months=24, maternity_months=24,
+                               specific_diseases=["cataract", "hernia", "hydrocele", "benign prostatic hypertrophy",
+                                                  "kidney stones", "gall bladder stones", "piles and fistula",
+                                                  "knee replacement", "sinusitis"]),
+        first_inception_date=date(2022, 4, 1), period_start=date(2026, 4, 1), period_end=date(2027, 3, 31))
 
 
 def demo_policy_pdf() -> bytes:

@@ -4,6 +4,7 @@ import { ClaimBreakdown, WaitingList } from "../components/ClaimBreakdown";
 import { ClaimDetails, defaultDetails } from "../components/ClaimDetails";
 import { ItemsEditor } from "../components/ItemsEditor";
 import { PolicyPicker } from "../components/PolicyPicker";
+import { DocumentChecklist } from "../components/RulesTable";
 import { Badge, Card, CopyButton, Disclaimer, ErrorBox, Field, Notice, Spinner } from "../components/ui";
 import { categoryLabel, inr, num, numOrNull, pct } from "../format";
 import { useApp } from "../state";
@@ -137,6 +138,7 @@ export function Estimate() {
           <Card title="Waiting periods on the admission date"><WaitingList items={result.waiting} /></Card>
         </>
       )}
+      <Card title={t("documentsToCollect")}><DocumentChecklist /></Card>
       <Disclaimer />
     </div>
   );

@@ -10,12 +10,13 @@ export const emptyTerms = (): PolicyTerms => ({
   waiting: { initial_days: 30, pre_existing_months: null, specific_disease_months: null, specific_diseases: [], maternity_months: null },
   exclusions: [], consumables_cover: false, room_rent_waiver: false, first_inception_date: null, period_start: null,
   period_end: null, pre_hospitalisation_days: null, post_hospitalisation_days: null, no_claim_bonus_at_risk: 0,
-  premium_mode: "yearly", benefits: [],
+  premium_mode: "yearly", benefits: [], si_increases: [], history: [],
+  plan_id: null, zone: null, members: [], addons: [], annual_premium: null,
 });
 
 const str = (n: number | null | undefined) => (n == null ? "" : String(n));
 
-function LimitEditor({ label, value, onChange, allowCategory }: {
+export function LimitEditor({ label, value, onChange, allowCategory }: {
   label: string; value: RoomLimit; onChange: (v: RoomLimit) => void; allowCategory: boolean;
 }) {
   return (

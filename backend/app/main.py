@@ -12,15 +12,25 @@ from fastapi.staticfiles import StaticFiles
 from app import config, db, samples
 from app.alerts import build_alerts
 from app.analyzer.rejection import analyze
+from app.analyzer.settlement import audit_settlement, parse_settlement
 from app.complaints.drafter import draft
 from app.complaints.tracker import timeline
 from app.engine.bill_checks import overcharges
 from app.engine.calculator import calculate_claim
+from app.engine.adequacy import check_adequacy
+from app.engine.changes import simulate_change
+from app.engine.continuity import plan_continuity
+from app.engine.disclosure import check_disclosure
+from app.engine.endorse import endorse
+from app.engine.journey import build_journey
+from app.engine.premium import issue_policy, quote
 from app.engine.classifier import classify_items
+from app.engine.eligibility import check_eligibility
 from app.engine.estimator import estimate
 from app.engine.optimizer import optimize
 from app.engine.post_hosp import track
 from app.engine.renewal import renewal_events, renewal_status
+from app.engine.rulebook import build_rulebook
 from app.engine.waiting import check_waiting
 from app.extraction.benefits import catalogue
 from app.extraction.bills import BillLines, parse_bill_file, parse_bill_text
@@ -29,7 +39,34 @@ from app.extraction.parsing import inr
 from app.extraction.service import extract_policy
 from app.ics import calendar
 from app.models import (
+    ContinuityInput,
+    ContinuityResult,
+    DisclosureInput,
+    DisclosureResult,
+    ParsedSettlement,
+    SettlementAudit,
+    SettlementAuditInput,
+    AdequacyInput,
+    AdequacyResult,
+    BuyInput,
+    BuyResult,
+    EligibilityFacts,
+    EndorseInput,
+    EndorsementRequest,
+    EndorsementResult,
+    EndorseSaved,
+    Journey,
+    Plan,
+    PolicyVersion,
+    Quote,
+    QuoteInput,
     Alert,
+    ChangeInput,
+    ChangeResult,
+    EligibilityInput,
+    EligibilityResult,
+    PolicyTerms,
+    Rulebook,
     AnalysisResult,
     BenefitInfo,
     AnalyzeInput,
@@ -40,8 +77,6 @@ from app.models import (
     ClassifyInput,
     Complaint,
     ComplaintData,
-    DeathClaimInput,
-    DeathClaimResult,
     DraftInput,
     DraftResult,
     EstimateInput,
@@ -58,26 +93,18 @@ from app.models import (
     RenewalStatus,
     SavedPolicy,
     SavePolicyInput,
-    ScamInput,
-    ScamResult,
     TextInput,
-    VaultEntry,
-    VaultEntryData,
-    VaultSummary,
     WaitingInput,
     WaitingStatus,
 )
 from app.precedents.store import all_cases, search
 from app.rules import Rule, all_rules
-from app.scam.checker import check_message
-from app.vault.checks import calendar_events, summary, to_entry, validate
-from app.vault.death_claim import help_with_claim
 
 logging.basicConfig(level=logging.INFO)
 
 app = FastAPI(title="ClaimSaathi", version="1.1.0",
-              description="Health insurance claim estimator and rejection helper for India, with renewal reminders, "
-                          "a family insurance vault, a death claim helper and a scam checker.")
+              description="Health insurance for Indian families: how policies are defined, priced and changed, whether a "
+                          "claim is payable, and help checking and challenging what the insurer paid.")
 app.add_middleware(CORSMiddleware, allow_origins=["http://localhost:5173", "http://127.0.0.1:5173"],
                    allow_methods=["*"], allow_headers=["*"])
 
@@ -126,8 +153,13 @@ def sample_policy() -> Response:
 
 
 SAMPLE_TEXTS = {"bill": samples.SAMPLE_BILL, "partial-letter": samples.SAMPLE_PARTIAL_LETTER,
-                "rejection-letter": samples.SAMPLE_REJECTION_LETTER, "scam-bonus": samples.SAMPLE_SCAM_BONUS,
-                "scam-kyc": samples.SAMPLE_SCAM_KYC, "genuine-renewal": samples.SAMPLE_GENUINE_RENEWAL}
+                "rejection-letter": samples.SAMPLE_REJECTION_LETTER,
+                "settlement": samples.SAMPLE_SETTLEMENT}
+
+
+@app.get("/api/samples/policy-terms", response_model=PolicyTerms)
+def sample_policy_terms() -> PolicyTerms:
+    return samples.sample_terms()
 
 
 @app.get("/api/samples/{name}", response_model=TextInput)
@@ -144,7 +176,7 @@ def benefits() -> list[BenefitInfo]:
 
 @app.get("/api/alerts", response_model=list[Alert])
 def alerts() -> list[Alert]:
-    return build_alerts(db.list_policies(), db.list_vault(), db.list_complaints(), db.list_post_hosp())
+    return build_alerts(db.list_policies(), db.list_complaints(), db.list_post_hosp())
 
 
 def _ics(text: str, filename: str) -> Response:
@@ -252,6 +284,162 @@ def calculate(body: CalculateInput) -> ClaimResult:
     return calculate_claim(body.terms, body.claim)
 
 
+# ---------------------------------------------------------------- policy rules, eligibility, changes
+
+@app.post("/api/policy/rulebook", response_model=Rulebook)
+def policy_rulebook(terms: PolicyTerms) -> Rulebook:
+    """The policy explained rule by rule, with IRDAI checks."""
+    return build_rulebook(terms)
+
+
+@app.post("/api/policy/eligibility", response_model=EligibilityResult)
+def policy_eligibility(body: EligibilityInput) -> EligibilityResult:
+    """Can this claim be made? Every condition, and the payout if a bill estimate is given."""
+    return check_eligibility(body)
+
+
+@app.post("/api/policy/change", response_model=ChangeResult)
+def policy_change(body: ChangeInput) -> ChangeResult:
+    """What a change to the policy does to its terms, its waiting periods and an example claim."""
+    return simulate_change(body)
+
+
+@app.post("/api/policy/adequacy", response_model=AdequacyResult)
+def policy_adequacy(body: AdequacyInput) -> AdequacyResult:
+    """Is the cover still enough for today's room rents and treatment costs (underinsurance)?"""
+    return check_adequacy(body)
+
+
+def _plan_for(terms) -> Plan | None:
+    return db.get_plan(terms.plan_id) if terms.plan_id else None
+
+
+@app.post("/api/policy/endorse", response_model=EndorsementResult)
+def policy_endorse(body: EndorseInput) -> EndorsementResult:
+    """Reassess a requested change (preview): terms, underwriting, premium and the endorsement text."""
+    return endorse(body.terms, body.request, _plan_for(body.terms))
+
+
+# ---------------------------------------------------------------- insurer plans
+
+def _plan(plan_id: str) -> Plan:
+    plan = db.get_plan(plan_id)
+    if plan is None:
+        raise HTTPException(404, "Plan not found.")
+    return plan
+
+
+@app.get("/api/plans", response_model=list[Plan])
+def list_plans() -> list[Plan]:
+    return db.list_plans()
+
+
+@app.get("/api/plans/{plan_id}", response_model=Plan)
+def get_plan(plan_id: str) -> Plan:
+    return _plan(plan_id)
+
+
+@app.post("/api/plans", response_model=Plan)
+def create_plan(plan: Plan) -> Plan:
+    if db.get_plan(plan.id):
+        raise HTTPException(409, f"A plan with id '{plan.id}' already exists.")
+    return db.save_plan(plan)
+
+
+@app.put("/api/plans/{plan_id}", response_model=Plan)
+def update_plan(plan_id: str, plan: Plan) -> Plan:
+    _plan(plan_id)
+    if plan.id != plan_id:
+        raise HTTPException(400, "The plan id cannot be changed.")
+    return db.save_plan(plan)
+
+
+@app.delete("/api/plans/{plan_id}")
+def delete_plan(plan_id: str) -> dict:
+    if not db.delete_plan(plan_id):
+        raise HTTPException(404, "Plan not found.")
+    return {"deleted": plan_id}
+
+
+@app.post("/api/plans/reset", response_model=list[Plan])
+def reset_plans() -> list[Plan]:
+    """Put back the example plans (undoes the insurer's edits)."""
+    return db.reset_plans()
+
+
+@app.post("/api/plans/{plan_id}/quote", response_model=Quote)
+def plan_quote(plan_id: str, body: QuoteInput) -> Quote:
+    return quote(_plan(plan_id), body)
+
+
+@app.post("/api/plans/{plan_id}/buy", response_model=BuyResult)
+def plan_buy(plan_id: str, body: BuyInput) -> BuyResult:
+    """Issue a policy from a plan: saved with version 1 (the policy schedule)."""
+    plan = _plan(plan_id)
+    terms, q, doc = issue_policy(plan, body)
+    terms.policy_name = body.policy_name or plan.name
+    saved = db.create_policy(body.policy_name or plan.name, terms)
+    db.add_version(saved.id, body.on, "issued", terms, q.total_premium, doc)
+    return BuyResult(policy=saved, quote=q, document=doc)
+
+
+@app.get("/api/plans/{plan_id}/journey", response_model=Journey)
+def plan_journey(plan_id: str) -> Journey:
+    """A worked story through a policy's life on this plan, computed by the engines."""
+    return build_journey(_plan(plan_id))
+
+
+# ---------------------------------------------------------------- policy versions and endorsements
+
+def _saved(policy_id: int):
+    policy = db.get_policy(policy_id)
+    if policy is None:
+        raise HTTPException(404, "Policy not found.")
+    return policy
+
+
+@app.get("/api/policies/{policy_id}/versions", response_model=list[PolicyVersion])
+def policy_versions(policy_id: int) -> list[PolicyVersion]:
+    _saved(policy_id)
+    return db.list_versions(policy_id)
+
+
+@app.post("/api/policies/{policy_id}/endorse", response_model=EndorseSaved)
+def policy_endorse_saved(policy_id: int, body: EndorsementRequest) -> EndorseSaved:
+    """Approve and issue an endorsement: the new version is saved and the old one kept."""
+    policy = _saved(policy_id)
+    versions = db.list_versions(policy_id)
+    if versions and body.on < versions[-1].effective_from:
+        raise ValueError(f"The current version of this policy takes effect on "
+                         f"{versions[-1].effective_from.strftime('%d %b %Y')}. A change must take effect on or after it.")
+    number = f"END-{policy_id:04d}-{(len(versions) or 1) + 1:02d}"
+    result = endorse(policy.terms, body, _plan_for(policy.terms), number=number)
+    if not result.approved:
+        raise HTTPException(409, result.summary)
+    if not versions:
+        t = policy.terms
+        start = t.period_start or t.first_inception_date or date.fromisoformat(policy.created_at[:10])
+        db.add_version(policy_id, min(start, body.on), "saved", t, t.annual_premium, "Policy as saved before endorsements.")
+    version = db.add_version(policy_id, body.on, "endorsement", result.new_terms, result.new_premium, result.document)
+    saved = db.update_policy(policy_id, policy.name, result.new_terms)
+    return EndorseSaved(policy=saved, endorsement=result, version=version.version)
+
+
+@app.post("/api/policies/{policy_id}/eligibility", response_model=EligibilityResult)
+def policy_eligibility_saved(policy_id: int, body: EligibilityFacts) -> EligibilityResult:
+    """Can I claim? Judged on the version of the policy in force on the admission date."""
+    policy = _saved(policy_id)
+    version = db.version_on(policy_id, body.admission_date)
+    versions = db.list_versions(policy_id)
+    terms = version.terms if version else policy.terms
+    result = check_eligibility(EligibilityInput(terms=terms, **body.model_dump()))
+    if version and len(versions) > 1:
+        result.version_note = (f"Judged on version {version.version} of the policy, in force from "
+                               f"{version.effective_from.strftime('%d %b %Y')}"
+                               + (" (before a later endorsement)." if version.version < versions[-1].version else "."))
+    return result
+
+
 @app.post("/api/estimate", response_model=EstimateResult)
 def estimate_endpoint(body: EstimateInput) -> EstimateResult:
     return estimate(body)
@@ -299,6 +487,36 @@ def analyze_endpoint(body: AnalyzeInput) -> AnalysisResult:
     return analyze(body)
 
 
+# ---------------------------------------------------------------- settlement audit
+
+@app.post("/api/settlement/parse", response_model=ParsedSettlement)
+def settlement_parse(body: TextInput) -> ParsedSettlement:
+    """Claimed amount, amount paid and deduction lines from a settlement letter's text."""
+    return parse_settlement(body.text)
+
+
+@app.post("/api/settlement/audit", response_model=SettlementAudit)
+def settlement_audit(body: SettlementAuditInput) -> SettlementAudit:
+    """Check every deduction against the bill, the policy and IRDAI's rules."""
+    return audit_settlement(body)
+
+
+# ---------------------------------------------------------------- disclosure and cover continuity
+
+@app.post("/api/disclosure", response_model=DisclosureResult)
+def disclosure(body: DisclosureInput) -> DisclosureResult:
+    """What to declare on a proposal form, the plan's likely decision, and the moratorium date."""
+    return check_disclosure(body, _plan(body.plan_id) if body.plan_id else None)
+
+
+@app.post("/api/continuity", response_model=ContinuityResult)
+def continuity(body: ContinuityInput) -> ContinuityResult:
+    """Ways to stay covered when employer cover ends or when porting, with the gaps each leaves."""
+    if body.cover_since and body.cover_since > body.cover_ends:
+        raise ValueError("The cover start date is after its end date.")
+    return plan_continuity(body, _plan(body.plan_id))
+
+
 @app.post("/api/complaints/draft", response_model=DraftResult)
 def draft_endpoint(body: DraftInput) -> DraftResult:
     return draft(body)
@@ -326,50 +544,6 @@ def delete_complaint(complaint_id: int) -> dict:
     if not db.delete_complaint(complaint_id):
         raise HTTPException(404, "Complaint not found.")
     return {"deleted": complaint_id}
-
-
-# ---------------------------------------------------------------- family vault, death claims, scams
-
-@app.get("/api/vault", response_model=VaultSummary)
-def vault() -> VaultSummary:
-    return summary(db.list_vault(), db.list_policies())
-
-
-@app.post("/api/vault", response_model=VaultEntry)
-def create_vault_entry(body: VaultEntryData) -> VaultEntry:
-    return to_entry(db.create_vault_entry(validate(body)), body)
-
-
-@app.get("/api/vault/calendar.ics")
-def vault_calendar() -> Response:
-    events = calendar_events(db.list_vault(), db.list_policies())
-    if not events:
-        raise ValueError("No upcoming premium or renewal dates. Add the next due dates first.")
-    return _ics(calendar(events), "family-insurance-reminders.ics")
-
-
-@app.put("/api/vault/{entry_id}", response_model=VaultEntry)
-def update_vault_entry(entry_id: int, body: VaultEntryData) -> VaultEntry:
-    if not db.update_vault_entry(entry_id, validate(body)):
-        raise HTTPException(404, "Vault entry not found.")
-    return to_entry(entry_id, body)
-
-
-@app.delete("/api/vault/{entry_id}")
-def delete_vault_entry(entry_id: int) -> dict:
-    if not db.delete_vault_entry(entry_id):
-        raise HTTPException(404, "Vault entry not found.")
-    return {"deleted": entry_id}
-
-
-@app.post("/api/death-claim", response_model=DeathClaimResult)
-def death_claim(body: DeathClaimInput) -> DeathClaimResult:
-    return help_with_claim(body)
-
-
-@app.post("/api/scam-check", response_model=ScamResult)
-def scam_check(body: ScamInput) -> ScamResult:
-    return check_message(body)
 
 
 # ---------------------------------------------------------------- precedents

@@ -1,7 +1,7 @@
 import { useEffect, useState } from "react";
 import { api } from "../api";
 import { Badge, Card, CopyButton, Disclaimer, ErrorBox, Field, Notice, RuleRefs, Spinner } from "../components/ui";
-import { inr, niceDate, num, today } from "../format";
+import { inr, niceDate, num, numOrNull, today } from "../format";
 import { useApp } from "../state";
 import type { Complaint, ComplaintData, DraftInput, DraftResult } from "../types";
 
@@ -12,6 +12,7 @@ function emptyDraft(): DraftInput {
     complainant_name: "", address: "", phone: "", email: "", insurer: "", policy_number: "", claim_number: "",
     patient_name: "", hospital: "", admission_date: null, claimed_amount: 0, paid_amount: 0, rejection_date: null,
     grievance_filed_on: null, grievance_reference: "", findings: [], extra_facts: "", polish_with_ai: false,
+    disputed_amount: null,
   };
 }
 
@@ -86,6 +87,7 @@ export function Complaints() {
       paid_amount: analysis.settledAmount ?? f.paid_amount,
       admission_date: analysis.admissionDate ?? f.admission_date,
       insurer: analysis.policy?.terms.insurer ?? f.insurer,
+      disputed_amount: analysis.disputedAmount ?? null,
     }));
   }, [analysis]);
 
@@ -107,7 +109,7 @@ export function Complaints() {
     try {
       await api.createComplaint({
         title: `Claim ${form.claim_number || ""} ${form.insurer}`.trim(), insurer: form.insurer, policy_number: form.policy_number,
-        claim_number: form.claim_number, amount_disputed: result?.amount_disputed ?? Math.max(0, form.claimed_amount - form.paid_amount),
+        claim_number: form.claim_number, amount_disputed: result?.amount_disputed ?? form.disputed_amount ?? Math.max(0, form.claimed_amount - form.paid_amount),
         grievance_filed_on: form.grievance_filed_on ?? today(), insurer_reply_on: null, insurer_outcome: "none",
         bima_bharosa_filed_on: null, ombudsman_filed_on: null, stage: "insurer", notes: "",
       });
@@ -131,9 +133,12 @@ export function Complaints() {
 
       <Card title="1. Your details">
         {analysis ? (
-          <Notice tone="good">Using the analysis of your letter: {challenged.length} point(s) to challenge will go into the letter.</Notice>
+          <Notice tone="good">
+            Using the {analysis.source === "audit" ? "settlement audit" : "analysis of your letter"}: {challenged.length} point(s) to
+            challenge will go into the letter{form.disputed_amount ? `, asking for ₹${Math.round(form.disputed_amount).toLocaleString("en-IN")}` : ""}.
+          </Notice>
         ) : (
-          <Notice tone="warn">Tip: analyse the insurer's letter first (Rejected / cut claim tab) so the grounds are filled in.</Notice>
+          <Notice tone="warn">Tip: run the Settlement audit (claim paid in part) or check the letter in Claim rejected first, so the grounds are filled in.</Notice>
         )}
         <div className="grid">
           <Field label="Your name"><input value={form.complainant_name} onChange={(e) => set("complainant_name", e.target.value)} /></Field>
@@ -148,6 +153,9 @@ export function Complaints() {
           <Field label="Admission date"><input type="date" value={form.admission_date ?? ""} onChange={(e) => set("admission_date", e.target.value || null)} /></Field>
           <Field label="Amount claimed (₹)"><input type="number" min={0} value={form.claimed_amount} onChange={(e) => set("claimed_amount", num(e.target.value))} /></Field>
           <Field label="Amount paid (₹)"><input type="number" min={0} value={form.paid_amount} onChange={(e) => set("paid_amount", num(e.target.value))} /></Field>
+          <Field label="Amount to ask back (₹)" hint="Leave empty to ask for everything not paid">
+            <input type="number" min={0} value={form.disputed_amount ?? ""} onChange={(e) => set("disputed_amount", numOrNull(e.target.value))} />
+          </Field>
           <Field label="Date of rejection / settlement letter"><input type="date" value={form.rejection_date ?? ""} onChange={(e) => set("rejection_date", e.target.value || null)} /></Field>
           <Field label="Date you complained to the insurer"><input type="date" value={form.grievance_filed_on ?? ""} onChange={(e) => set("grievance_filed_on", e.target.value || null)} /></Field>
           <Field label="Insurer's grievance reference"><input value={form.grievance_reference} onChange={(e) => set("grievance_reference", e.target.value)} /></Field>

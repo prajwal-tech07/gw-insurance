@@ -1,17 +1,16 @@
-"""'Needs your attention' items for the home page: renewals, premiums, nominees, complaint deadlines."""
+"""'Needs your attention' items for the home page: renewals, unused benefits, complaint and bill deadlines."""
 
 from datetime import date
 
 from app.complaints.tracker import timeline
 from app.engine.post_hosp import track
 from app.engine.renewal import RENEW_SOON_DAYS, renewal_status
-from app.models import Alert, ComplaintData, PostHospData, RenewalInput, SavedPolicy, VaultEntryData
-from app.vault.checks import KIND_LABEL, LIFE_KINDS, to_entry
+from app.models import Alert, ComplaintData, PostHospData, RenewalInput, SavedPolicy
 
 ORDER = {"bad": 0, "warn": 1, "info": 2, "good": 3}
 
 
-def build_alerts(policies: list[SavedPolicy], vault: list[tuple[int, VaultEntryData]],
+def build_alerts(policies: list[SavedPolicy],
                  complaints: list[tuple[int, ComplaintData]], post_hosp: list[tuple[int, PostHospData]] = (),
                  today: date | None = None) -> list[Alert]:
     today = today or date.today()
@@ -24,14 +23,6 @@ def build_alerts(policies: list[SavedPolicy], vault: list[tuple[int, VaultEntryD
         if r.unused_benefits and r.days_left is not None and 0 <= r.days_left <= RENEW_SOON_DAYS:
             out.append(Alert(level="info", title=f"{p.name}: benefits not used this year",
                              text=f"Use before {r.renew_by:%d %b %Y}: " + "; ".join(r.unused_benefits) + ".", tab="policies"))
-    for entry_id, data in vault:
-        e = to_entry(entry_id, data, today)
-        name = f"{KIND_LABEL[e.kind]} ({e.insurer})"
-        due = next((n for n in e.checks if n.level in ("bad", "warn") and e.due_status in ("due_soon", "grace", "lapsed")), None)
-        if due:
-            out.append(Alert(level=due.level, title=name, text=due.text, tab="vault"))
-        if e.kind in LIFE_KINDS and e.due_status != "ended" and not e.nominee.strip():
-            out.append(Alert(level="bad", title=name, text="No nominee recorded for this life policy.", tab="vault"))
     for cid, data in complaints:
         if data.stage in ("resolved", "closed"):
             continue

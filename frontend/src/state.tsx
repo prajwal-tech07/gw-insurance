@@ -3,8 +3,8 @@ import { api } from "./api";
 import { translate, type Lang } from "./i18n";
 import type { AnalysisResult, Health, Rule, SavedPolicy } from "./types";
 
-export type Tab = "home" | "policies" | "estimate" | "bill" | "multi" | "rejection" | "complaints" | "vault" | "death"
-  | "scam" | "cases" | "guide";
+export type Tab = "home" | "journey" | "plans" | "policies" | "rules" | "protect" | "estimate" | "bill" | "audit" | "multi" | "rejection"
+  | "complaints";
 
 /** What the rejection analysis hands to the complaint drafter. */
 export interface AnalysisHandoff {
@@ -13,6 +13,10 @@ export interface AnalysisHandoff {
   settledAmount: number | null;
   admissionDate: string | null;
   policy: SavedPolicy | null;
+  /** What to ask back, when an audit worked it out (otherwise claimed minus paid). */
+  disputedAmount?: number | null;
+  /** Where the findings came from, for the complaint page's note. */
+  source?: "letter" | "audit";
 }
 
 interface AppState {

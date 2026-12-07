@@ -4,7 +4,7 @@ from datetime import date
 from enum import Enum
 from typing import Literal
 
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, model_validator
 
 
 # ---------------------------------------------------------------- policy terms
@@ -36,6 +36,46 @@ class WaitingPeriods(BaseModel):
     specific_disease_months: int | None = None
     specific_diseases: list[str] = Field(default_factory=list)
     maternity_months: int | None = None
+
+
+class SiIncrease(BaseModel):
+    """Cover added after the policy began. Waiting periods run afresh on this amount from `since`."""
+
+    amount: float = Field(gt=0)
+    since: date
+    note: str = ""
+
+
+ChangeVia = Literal["renewal", "port", "migration", "mid_term"]
+
+
+class PolicyChangeRecord(BaseModel):
+    """One entry in a policy's change history (an endorsement)."""
+
+    on: date
+    via: ChangeVia
+    summary: list[str] = Field(default_factory=list)
+
+
+Zone = Literal["A", "B", "C"]  # premium zone: A metros, B other large cities, C rest (illustrative)
+Relation = Literal["self", "spouse", "son", "daughter", "father", "mother", "other"]
+
+
+class MemberCondition(BaseModel):
+    """An illness a member has, with when it was first diagnosed (None = before joining, date unknown)."""
+
+    name: str
+    since: date | None = None
+
+
+class Member(BaseModel):
+    """A person covered by the policy. `since` is the day they joined: their waiting periods count from then."""
+
+    name: str
+    relation: Relation = "self"
+    birth_date: date
+    since: date | None = None  # None = from the policy's first inception
+    conditions: list[MemberCondition] = Field(default_factory=list)
 
 
 PolicyKind = Literal["individual", "family_floater", "group", "top_up", "super_top_up"]
@@ -79,6 +119,15 @@ class PolicyTerms(BaseModel):
     no_claim_bonus_at_risk: float = Field(default=0, ge=0)  # Rs of bonus lost if claimed
     premium_mode: PremiumMode = "yearly"  # sets the grace period
     benefits: list[PolicyBenefit] = Field(default_factory=list)
+    # sum_insured is the current total; increases list the parts added later, newest last.
+    si_increases: list[SiIncrease] = Field(default_factory=list)
+    history: list[PolicyChangeRecord] = Field(default_factory=list)
+    # Set when the policy was bought from a plan in this app (so the premium can be re-rated).
+    plan_id: str | None = None
+    zone: Zone | None = None
+    members: list[Member] = Field(default_factory=list)
+    addons: list[str] = Field(default_factory=list)
+    annual_premium: float | None = Field(default=None, ge=0)
 
 
 class BenefitInfo(BaseModel):
@@ -153,6 +202,8 @@ class ClaimInput(BaseModel):
     diagnosis: str = ""
     is_accident: bool = False
     is_pre_existing: bool | None = None  # None = not known
+    condition_since: date | None = None  # when the illness was first diagnosed: decides pre-existing per cover part
+    member: str | None = None  # the policy member treated: their own join date and conditions are used
     room_days: int = Field(default=1, ge=0)
     icu_days: int = Field(default=0, ge=0)
     hospital_differential_billing: bool = True
@@ -385,6 +436,7 @@ class DraftInput(BaseModel):
     findings: list[Finding] = Field(default_factory=list)
     extra_facts: str = ""
     polish_with_ai: bool = False
+    disputed_amount: float | None = Field(default=None, ge=0)  # what to ask back, if not claimed minus paid
 
 
 class DraftResult(BaseModel):
@@ -458,150 +510,6 @@ class RenewalStatus(BaseModel):
     premium_check: Note | None = None
 
 
-# ---------------------------------------------------------------- family vault
-
-VaultKind = Literal["health", "term_life", "life_savings", "personal_accident", "critical_illness",
-                    "motor", "home", "travel", "other"]
-NomineeRelation = Literal["", "spouse", "child", "parent", "sibling", "other_relative", "other"]
-
-
-class VaultEntryData(BaseModel):
-    kind: VaultKind
-    insurer: str = Field(min_length=1)
-    policy_number: str = ""
-    plan_name: str = ""
-    holder: str = Field(min_length=1)  # who pays / owns the policy
-    insured: str = ""  # life assured, insured people, or the vehicle
-    cover_amount: float = Field(default=0, ge=0)
-    premium: float = Field(default=0, ge=0)
-    premium_mode: PremiumMode = "yearly"
-    start_date: date | None = None
-    revival_date: date | None = None  # if a lapsed life policy was revived
-    next_due: date | None = None  # next premium or renewal date
-    end_date: date | None = None  # maturity or expiry
-    nominee: str = ""
-    nominee_relation: NomineeRelation = ""
-    assigned_to_lender: bool = False
-    agent_contact: str = ""
-    claim_helpline: str = ""
-    documents_at: str = ""  # where the papers are kept
-    notes: str = ""
-
-
-DueStatus = Literal["none", "ok", "due_soon", "grace", "lapsed", "ended"]
-
-
-class VaultEntry(VaultEntryData):
-    id: int
-    checks: list[Note]
-    due_status: DueStatus
-    days_to_due: int | None = None
-    grace_until: date | None = None
-
-
-class VaultSummary(BaseModel):
-    entries: list[VaultEntry]
-    health_policies: int  # saved in My policies
-    life_cover: float
-    accident_cover: float
-    health_cover: float
-    yearly_premium: float
-    missing_nominee: int
-    due_soon: int
-    emergency_sheet: str
-
-
-# ---------------------------------------------------------------- death claim helper
-
-DeathClaimKind = Literal["term_life", "life_savings", "personal_accident", "health", "other"]
-
-
-class DeathClaimInput(BaseModel):
-    kind: DeathClaimKind = "term_life"
-    insurer: str = ""
-    policy_number: str = ""
-    life_assured: str = ""
-    claimant_name: str = ""
-    claimant_relation: str = ""
-    claimant_is_nominee: bool | None = None  # None = not known
-    cover_amount: float = Field(default=0, ge=0)
-    policy_start: date | None = None
-    revival_date: date | None = None
-    date_of_death: date
-    place_of_death: Literal["hospital", "home", "other"] = "other"
-    cause: Literal["illness", "accident", "suicide", "unknown"] = "unknown"
-    intimated_on: date | None = None
-    under_investigation: bool = False
-    assigned_to_lender: bool = False
-    has_accident_cover: bool = False  # accident rider or a personal accident policy
-    bank_rate: float | None = Field(default=None, ge=0, le=25)  # RBI bank rate %, to work out interest if late
-    phone: str = ""
-    email: str = ""
-
-
-class OtherCover(BaseModel):
-    name: str
-    what: str
-    how: str
-    source_url: str
-    status: str
-
-
-class DeathClaimResult(BaseModel):
-    contestable: Literal["no", "limited", "not_applicable", "unknown"]
-    contest_note: str
-    contest_until: date | None = None
-    notes: list[Note]
-    documents: list[str]
-    deadline: date | None = None
-    days_left: int | None = None
-    deadline_note: str
-    steps: list[str]
-    other_money: list[OtherCover]
-    intimation_letter: str
-    follow_up_letter: str | None = None
-    interest_due: float | None = None  # Rs owed so far for a late claim, if the bank rate was given
-
-
-# ---------------------------------------------------------------- scam checker
-
-class ScamInput(BaseModel):
-    text: str = Field(min_length=5, max_length=20_000)
-
-
-class ScamFlag(BaseModel):
-    code: str
-    title: str
-    level: Literal["high", "medium"]
-    evidence: str
-    explanation: str
-    rule_ids: list[str] = Field(default_factory=list)
-
-
-class ScamLink(BaseModel):
-    text: str
-    domain: str
-    level: Literal["high", "medium", "info"]
-    note: str
-
-
-class ReportChannel(BaseModel):
-    name: str
-    how: str
-    url: str | None = None
-
-
-class ScamResult(BaseModel):
-    risk: Literal["high", "medium", "low"]
-    headline: str
-    flags: list[ScamFlag]
-    links: list[ScamLink]
-    phone_numbers: list[str]
-    what_to_do: list[str]
-    report: list[ReportChannel]
-    note: str
-
-
 # ---------------------------------------------------------------- post-hospitalisation bills
 
 class PostHospBill(BaseModel):
@@ -633,7 +541,338 @@ class Alert(BaseModel):
     level: Tone
     title: str
     text: str
-    tab: Literal["policies", "vault", "complaints", "bill"]
+    tab: Literal["policies", "complaints", "bill"]
+
+
+# ---------------------------------------------------------------- policy rules, eligibility, changes
+
+class RulebookItem(BaseModel):
+    title: str
+    value: str
+    meaning: str
+    status: Literal["ok", "warn", "info"] = "info"
+    rule_ids: list[str] = Field(default_factory=list)
+
+
+class RulebookSection(BaseModel):
+    key: str
+    title: str
+    items: list[RulebookItem]
+
+
+class Rulebook(BaseModel):
+    policy_name: str
+    summary: str
+    sections: list[RulebookSection]
+
+
+class EligibilityFacts(BaseModel):
+    """A planned or past admission, checked against a policy."""
+
+    admission_date: date
+    diagnosis: str = ""
+    is_accident: bool = False
+    is_pre_existing: bool | None = None
+    condition_since: date | None = None
+    member: str | None = None
+    patient_age: int | None = None
+    stay_hours: int | None = Field(default=None, ge=0)  # None = not known yet
+    is_day_care: bool = False
+    si_already_used: float = Field(default=0, ge=0)
+    estimated_bill: float | None = Field(default=None, ge=0)  # to estimate the payout too
+
+
+class EligibilityInput(EligibilityFacts):
+    terms: PolicyTerms
+
+
+class Condition(BaseModel):
+    name: str
+    status: Literal["pass", "fail", "check"]
+    explanation: str
+    rule_ids: list[str] = Field(default_factory=list)
+
+
+class EligibilityResult(BaseModel):
+    verdict: Literal["eligible", "not_eligible", "check"]
+    headline: str
+    conditions: list[Condition]
+    cover_usable: float  # sum insured + bonus this claim can use, minus cover already used
+    payout: ClaimResult | None = None
+    version_note: str = ""  # which saved version of the policy was used
+
+
+class ChangeScenario(BaseModel):
+    """A claim used to show what the change does to payouts."""
+
+    diagnosis: str = ""
+    is_pre_existing: bool | None = None
+    is_accident: bool = False
+    patient_age: int | None = None
+    for_new_member: bool = False  # a person added to the policy on the change date
+    condition_since: date | None = None
+    bill_amount: float = Field(default=300_000, gt=0)
+    items: list[BillItem] = Field(default_factory=list)  # instead of bill_amount, if given
+    room_days: int = Field(default=0, ge=0)
+    room_rent_per_day: float = Field(default=0, ge=0)  # the room's daily rent; with room_days, tests the room limit
+    medicines_and_tests: float = Field(default=0, ge=0)  # part of the bill never cut in proportion
+    admission_date: date | None = None  # default: 3 months after the change
+
+
+class ChangeInput(BaseModel):
+    terms: PolicyTerms  # the policy now
+    new_terms: PolicyTerms  # the policy as it would be after the change
+    on: date
+    via: ChangeVia = "renewal"
+    scenario: ChangeScenario = Field(default_factory=ChangeScenario)
+
+
+class TermChange(BaseModel):
+    field: str
+    label: str
+    before: str
+    after: str
+    effect: Literal["better", "worse", "neutral"]
+    explanation: str
+    rule_ids: list[str] = Field(default_factory=list)
+
+
+class LayerStatus(BaseModel):
+    label: str
+    amount: float
+    since: date | None
+    initial_until: date | None = None  # cover for illness starts after this
+    specific_until: date | None = None
+    ped_until: date | None = None
+
+
+class PayoutPoint(BaseModel):
+    admission_date: date
+    label: str
+    before: float  # insurer pays if you do not make the change
+    after: float  # insurer pays after the change
+    after_blocked: bool
+    note: str = ""
+
+
+class ChangeResult(BaseModel):
+    summary: str
+    new_terms: PolicyTerms  # ready to save, with the increase layer and the history entry
+    changes: list[TermChange]
+    layers: list[LayerStatus]
+    timeline: list[PayoutPoint]
+    before: ClaimResult
+    after: ClaimResult
+    notes: list[Note]
+
+
+# ---------------------------------------------------------------- insurer plans, premiums, endorsements
+
+class AgeBand(BaseModel):
+    max_age: int = Field(ge=0)
+    premium: float = Field(ge=0)  # yearly premium for one person at the plan's base sum insured, zone A
+
+
+class SiFactor(BaseModel):
+    sum_insured: float = Field(gt=0)
+    factor: float = Field(gt=0)  # premium multiplier against the base sum insured
+
+
+class AddOn(BaseModel):
+    key: str  # "room_rent_waiver" or "consumables" change the policy terms; others are informational
+    name: str
+    loading_percent: float = Field(ge=0)
+    what: str = ""
+
+
+class UnderwritingRule(BaseModel):
+    """What the insurer does when a member declares a condition at purchase or when cover is added."""
+
+    keywords: list[str]
+    label: str
+    action: Literal["accept", "load", "decline"] = "accept"
+    loading_percent: float = Field(default=0, ge=0)
+
+
+class Plan(BaseModel):
+    """A product as the insurer defines it: cover rules (the terms template) and how its premium is worked out."""
+
+    id: str
+    name: str
+    insurer: str = "Demo Health Insurance (fictional)"
+    description: str = ""
+    terms: PolicyTerms
+    base_sum_insured: float = Field(default=500_000, gt=0)
+    sums_insured: list[float] = Field(default_factory=lambda: [300_000, 500_000, 1_000_000, 1_500_000, 2_500_000])
+    age_bands: list[AgeBand]
+    si_factors: list[SiFactor] = Field(default_factory=list)
+    zone_factors: dict[Zone, float] = Field(default_factory=lambda: {"A": 1.0, "B": 0.9, "C": 0.8})
+    extra_member_percent: float = Field(default=50, ge=0, le=100)  # floater: each member after the eldest
+    copay_discounts: dict[str, float] = Field(default_factory=lambda: {"0": 0, "10": 10, "20": 20})  # co-pay % -> discount %
+    addons: list[AddOn] = Field(default_factory=list)
+    underwriting: list[UnderwritingRule] = Field(default_factory=list)
+    max_entry_age: int = 65
+    medical_tests_from_age: int = 46
+    min_entry_age_days: int = 91
+    min_entry_age: int = 0  # years, for new members (e.g. 56 for a senior plan)
+
+
+class QuoteInput(BaseModel):
+    members: list[Member] = Field(min_length=1)
+    sum_insured: float = Field(gt=0)
+    zone: Zone = "A"
+    copay_percent: float = Field(default=0, ge=0, le=100)
+    addons: list[str] = Field(default_factory=list)
+    on: date  # the start date: ages are counted on it
+
+
+class PremiumStep(BaseModel):
+    name: str
+    detail: str
+    amount: float  # running premium after this step
+    rule_ids: list[str] = Field(default_factory=list)
+
+
+class MemberQuote(BaseModel):
+    name: str
+    age: int
+    band: str
+    premium: float  # this member's share of the premium (before GST)
+    loading_percent: float = 0
+    decision: Literal["accept", "load", "decline", "refer"] = "accept"
+    notes: list[str] = Field(default_factory=list)
+
+
+class Quote(BaseModel):
+    plan_id: str
+    plan_name: str
+    sum_insured: float
+    zone: Zone
+    members: list[MemberQuote]
+    steps: list[PremiumStep]
+    net_premium: float
+    gst_percent: float
+    gst: float
+    total_premium: float
+    decision: Literal["accept", "refer", "decline"]
+    notes: list[Note]
+    terms: PolicyTerms  # the policy this quote would issue
+
+
+class BuyInput(QuoteInput):
+    policy_name: str = "My health policy"
+
+
+class EndorsementRequest(BaseModel):
+    """Changes asked for, the health version of 'I renovated my house': life events and cover changes."""
+
+    on: date
+    via: ChangeVia = "renewal"
+    sum_insured: float | None = Field(default=None, gt=0)
+    add_members: list[Member] = Field(default_factory=list)
+    remove_members: list[str] = Field(default_factory=list)
+    zone: Zone | None = None
+    copay_percent: float | None = Field(default=None, ge=0, le=100)
+    addons: list[str] | None = None
+    new_conditions: dict[str, list[MemberCondition]] = Field(default_factory=dict)  # member name -> diagnosed since
+    claims_last_year: int = Field(default=0, ge=0)
+    new_terms: PolicyTerms | None = None  # for other term changes (policies not bought from a plan)
+    scenario: ChangeScenario = Field(default_factory=ChangeScenario)
+
+
+class EndorseInput(BaseModel):
+    terms: PolicyTerms
+    request: EndorsementRequest
+
+
+class PremiumChange(BaseModel):
+    reason: str
+    change: float
+    rule_ids: list[str] = Field(default_factory=list)
+
+
+class UnderwritingDecision(BaseModel):
+    member: str
+    applies_to: str  # "whole cover" (new member) or "the extra cover only"
+    decision: Literal["accept", "load", "decline", "refer"]
+    explanation: str
+    rule_ids: list[str] = Field(default_factory=list)
+
+
+class EndorsementResult(BaseModel):
+    number: str
+    effective: date
+    approved: bool  # False when the insurer would decline or refer the change
+    summary: str
+    new_terms: PolicyTerms
+    old_premium: float | None
+    new_premium: float | None
+    premium_changes: list[PremiumChange]
+    premium_due_now: float | None  # pro-rata for a mid-term change, the full new premium at renewal
+    underwriting: list[UnderwritingDecision]
+    change: ChangeResult  # term-by-term comparison, cover dates and payouts over time
+    document: str  # the endorsement as issued, plain text
+
+
+class BuyResult(BaseModel):
+    policy: "SavedPolicy"
+    quote: Quote
+    document: str
+
+
+class EndorseSaved(BaseModel):
+    policy: "SavedPolicy"
+    endorsement: EndorsementResult
+    version: int
+
+
+class PolicyVersion(BaseModel):
+    version: int
+    effective_from: date
+    kind: Literal["issued", "endorsement", "saved"]
+    terms: PolicyTerms
+    premium: float | None = None
+    document: str = ""
+    created_at: str
+
+
+class AdequacyInput(BaseModel):
+    terms: PolicyTerms
+    on: date
+    room_rent_per_day: float = Field(ge=0)  # a single private room at the hospital you would use
+    major_treatment_cost: float = Field(gt=0)  # a big hospitalisation in your city today
+    medical_inflation_percent: float = Field(default=12, ge=0, le=50)
+    years_ahead: int = Field(default=5, ge=1, le=20)
+
+
+class AdequacyCheck(BaseModel):
+    name: str
+    status: Literal["ok", "warn", "bad"]
+    explanation: str
+    rule_ids: list[str] = Field(default_factory=list)
+
+
+class AdequacyResult(BaseModel):
+    verdict: Literal["adequate", "underinsured"]
+    headline: str
+    checks: list[AdequacyCheck]
+    recommended_sum_insured: float
+    room_cut_example: ClaimResult | None  # a big claim at today's room rent under the current policy
+    notes: list[Note]
+
+
+class JourneyStep(BaseModel):
+    stage: str
+    title: str
+    text: str
+    facts: list[tuple[str, str]] = Field(default_factory=list)
+    tone: Tone = "info"
+    rule_ids: list[str] = Field(default_factory=list)
+
+
+class Journey(BaseModel):
+    title: str
+    steps: list[JourneyStep]
 
 
 # ---------------------------------------------------------------- API request bodies
@@ -684,3 +923,183 @@ class SavedPolicy(BaseModel):
 class SavePolicyInput(BaseModel):
     name: str = Field(min_length=1)
     terms: PolicyTerms
+
+
+# ---------------------------------------------------------------- settlement audit
+
+class SettlementDeduction(BaseModel):
+    """One deduction as the insurer listed it in the settlement letter."""
+
+    description: str = ""
+    billed: float | None = Field(default=None, ge=0)
+    amount: float = Field(ge=0)
+    reason: str = ""
+
+
+class ParsedSettlement(BaseModel):
+    claimed_amount: float | None = None
+    paid_amount: float | None = None
+    claim_number: str = ""
+    deductions: list[SettlementDeduction]
+    skipped: list[str] = Field(default_factory=list)
+    warnings: list[str] = Field(default_factory=list)
+
+
+class SettlementAuditInput(BaseModel):
+    terms: PolicyTerms
+    claim: ClaimInput  # the bill lines and the stay, as for Bill check
+    paid_amount: float = Field(ge=0)
+    claimed_amount: float | None = Field(default=None, ge=0)
+    deductions: list[SettlementDeduction] = Field(default_factory=list)
+
+
+class DeductionCheck(BaseModel):
+    description: str
+    reason: str
+    amount: float
+    lines: list[str]  # bill lines the deduction was matched to
+    code: str
+    label: str
+    verdict: Verdict
+    allowed: float | None = None  # what the policy allows to be cut here, when it can be worked out
+    at_stake: float = 0  # what to ask back (after any co-pay)
+    explanation: str
+    what_to_do: str
+    rule_ids: list[str] = Field(default_factory=list)
+
+
+class SettlementAudit(BaseModel):
+    expected: ClaimResult  # what the policy should pay, worked out line by line
+    claimed: float
+    paid: float
+    shortfall: float  # expected payout minus what was paid (0 if paid more)
+    listed: float  # total of the deductions the insurer listed
+    unexplained: float  # claimed - discount - paid - listed
+    likely_wrong: float
+    questionable: float
+    checks: list[DeductionCheck]
+    notes: list[Note]
+    summary: str
+    analysis: AnalysisResult  # the same findings, ready for the complaint letters
+
+
+# ---------------------------------------------------------------- disclosure check
+
+HealthFactKind = Literal["condition", "medicine", "test", "hospitalisation", "surgery", "habit"]
+
+
+class HealthFact(BaseModel):
+    """Something about a person's health that a proposal form may ask about."""
+
+    kind: HealthFactKind = "condition"
+    name: str = Field(min_length=1)
+    since: date | None = None  # diagnosed / started / done on
+    ongoing: bool = True  # still has it or still takes it
+
+
+class DisclosurePerson(BaseModel):
+    name: str = Field(min_length=1)
+    relation: Relation = "self"
+    birth_date: date
+    facts: list[HealthFact] = Field(default_factory=list)
+
+
+class DisclosureInput(BaseModel):
+    people: list[DisclosurePerson] = Field(min_length=1)
+    start_date: date  # when the new policy, or the ported one, starts
+    via: Literal["new", "port"] = "new"
+    continuous_since: date | None = None  # porting: when continuous cover first began
+    plan_id: str | None = None  # optional: show this plan's underwriting decision
+
+
+class FactAdvice(BaseModel):
+    person: str
+    kind: HealthFactKind
+    name: str
+    since: date | None = None
+    declare: Literal["must", "should"]
+    pre_existing: bool | None = None  # counts as a pre-existing disease for the waiting period
+    condition: str | None = None  # the illness an insurer reads from it (metformin -> diabetes)
+    explanation: str
+    rule_ids: list[str] = Field(default_factory=list)
+
+
+class PersonDecision(BaseModel):
+    person: str
+    age: int
+    decision: Literal["accept", "load", "refer", "decline"]
+    loading_percent: float = 0
+    notes: list[str] = Field(default_factory=list)
+
+
+class DisclosureResult(BaseModel):
+    advice: list[FactAdvice]
+    warnings: list[Note]
+    decisions: list[PersonDecision]
+    plan_name: str | None = None
+    lookback_months: int
+    lookback_from: date
+    ped_covered_from: date | None = None
+    moratorium_from: date | None = None
+    moratorium_note: str
+    checklist: list[str]
+    record: str
+    record_hash: str
+
+
+# ---------------------------------------------------------------- cover continuity
+
+ContinuityEvent = Literal["leaving_job", "retiring", "porting"]
+
+
+class ContinuityInput(BaseModel):
+    event: ContinuityEvent = "leaving_job"
+    on: date  # today, or the day the plan is made
+    cover_ends: date  # last day of the employer cover, or the renewal date of the policy being ported
+    cover_since: date | None = None  # when that cover began (group cover, or the first inception of a personal one)
+    cover_sum_insured: float = Field(default=0, ge=0)
+    people: list[Member] = Field(default_factory=list)
+    # Or the family with their health facts: illnesses are then judged by the same rules as the disclosure check.
+    family: list[DisclosurePerson] = Field(default_factory=list)
+    plan_id: str  # the plan to buy or port to
+    sum_insured: float = Field(gt=0)
+    zone: Zone = "A"
+
+    @model_validator(mode="after")
+    def _someone(self) -> "ContinuityInput":
+        if not self.people and not self.family:
+            raise ValueError("Add at least one person.")
+        return self
+
+
+class WaitDate(BaseModel):
+    label: str
+    covered_from: date
+    gap: bool = False  # nothing covers it between the old cover ending and this date
+
+
+class ContinuityOption(BaseModel):
+    key: Literal["convert", "buy_now", "buy_after", "port"]
+    title: str
+    start: date
+    premium: float | None = None
+    decision: Literal["accept", "refer", "decline"] | None = None
+    waits: list[WaitDate]
+    uncovered: list[str]  # what has no cover for a while with this option
+    tone: Tone
+    points: list[str]
+    rule_ids: list[str] = Field(default_factory=list)
+
+
+class ContinuityResult(BaseModel):
+    headline: str
+    days_left: int
+    plan_name: str
+    options: list[ContinuityOption]
+    best: str
+    checklist: list[str]
+    notes: list[Note]
+
+
+BuyResult.model_rebuild()
+EndorseSaved.model_rebuild()

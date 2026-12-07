@@ -1,23 +1,23 @@
 import { BillCheck } from "./pages/BillCheck";
-import { Cases } from "./pages/Cases";
 import { Complaints } from "./pages/Complaints";
-import { DeathClaim } from "./pages/DeathClaim";
 import { Estimate } from "./pages/Estimate";
-import { Guide } from "./pages/Guide";
 import { Home } from "./pages/Home";
 import { MultiPolicy } from "./pages/MultiPolicy";
+import { Journey } from "./pages/Journey";
+import { Plans } from "./pages/Plans";
 import { Policies } from "./pages/Policies";
+import { PolicyRules } from "./pages/PolicyRules";
 import { Rejection } from "./pages/Rejection";
-import { ScamCheck } from "./pages/ScamCheck";
-import { Vault } from "./pages/Vault";
+import { Protect } from "./pages/Protect";
+import { SettlementAudit } from "./pages/SettlementAudit";
 import { AppProvider, useApp, type Tab } from "./state";
 
-const TABS: Tab[] = ["home", "policies", "estimate", "bill", "multi", "rejection", "complaints", "vault", "death", "scam",
-  "cases", "guide"];
+const TABS: Tab[] = ["home", "journey", "plans", "policies", "rules", "protect", "estimate", "bill", "audit", "multi", "rejection",
+  "complaints"];
 
 const PAGES: Record<Tab, () => JSX.Element> = {
-  home: Home, policies: Policies, estimate: Estimate, bill: BillCheck, multi: MultiPolicy,
-  rejection: Rejection, complaints: Complaints, vault: Vault, death: DeathClaim, scam: ScamCheck, cases: Cases, guide: Guide,
+  home: Home, journey: Journey, plans: Plans, policies: Policies, rules: PolicyRules, protect: Protect, estimate: Estimate, bill: BillCheck,
+  audit: SettlementAudit, multi: MultiPolicy, rejection: Rejection, complaints: Complaints,
 };
 
 function Shell() {
@@ -30,7 +30,7 @@ function Shell() {
           <span className="logo" aria-hidden>₹</span>
           <div>
             <h1>ClaimSaathi</h1>
-            <span className="tag">Insurance claim helper for Indian families</span>
+            <span className="tag">Health insurance helper for Indian families</span>
           </div>
         </div>
         <div className="row">

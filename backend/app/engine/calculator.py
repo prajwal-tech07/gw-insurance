@@ -21,6 +21,7 @@ from dataclasses import dataclass
 
 from app.engine.classifier import classify_item
 from app.engine.text import matching_terms, significant_words
+from app.engine.cover import for_patient, pre_existing_for, usable_cover
 from app.engine.waiting import check_waiting
 from app.extraction.parsing import inr
 from app.models import (
@@ -110,6 +111,7 @@ class LineLevel:
     ratio: float | None = None
     eligible: float | None = None
     actual_per_day: float | None = None
+    usable_si: float = 0.0  # sum insured this claim can use (later increases may still be waiting)
 
     @property
     def payable(self) -> float:
@@ -121,6 +123,7 @@ class LineLevel:
 
 
 def line_level(terms: PolicyTerms, claim: ClaimInput) -> LineLevel:
+    terms, claim = for_patient(terms, claim)
     steps: list[Step] = []
     issues: list[Issue] = []
     lines = [_Line(classify_item(i)) for i in claim.items]
@@ -146,7 +149,8 @@ def line_level(terms: PolicyTerms, claim: ClaimInput) -> LineLevel:
                           deducted=round(discount, 2), running_total=round(running(), 2)))
 
     # 1. Waiting periods and exclusions --------------------------------------
-    waiting = check_waiting(terms, claim.admission_date, claim.diagnosis, claim.is_accident, claim.is_pre_existing)
+    ped = pre_existing_for(terms.first_inception_date, claim.is_pre_existing, claim.condition_since)
+    waiting = check_waiting(terms, claim.admission_date, claim.diagnosis, claim.is_accident, ped)
     blocked = False
     for w in waiting:
         if w.status == "blocked":
@@ -155,6 +159,10 @@ def line_level(terms: PolicyTerms, claim: ClaimInput) -> LineLevel:
                                 rule_ids=w.rule_ids))
         elif w.status == "unknown" and w.name.startswith("Pre-existing") and w.covered_from:
             issues.append(Issue(level="warn", code="ped_unknown", message=w.explanation))
+
+    usable_si, cover_issues = usable_cover(terms, claim.admission_date, claim.diagnosis, claim.is_accident,
+                                           claim.is_pre_existing, claim.condition_since)
+    issues.extend(cover_issues)
 
     if terms.sum_insured <= 0:
         blocked = True
@@ -272,7 +280,8 @@ def line_level(terms: PolicyTerms, claim: ClaimInput) -> LineLevel:
                                   rule_ids=["PROP-02"]))
 
     return LineLevel(lines=lines, steps=steps, issues=issues, waiting=waiting, blocked=blocked, gross=gross,
-                     discount=discount, ratio=ratio, eligible=eligible, actual_per_day=actual_per_day)
+                     discount=discount, ratio=ratio, eligible=eligible, actual_per_day=actual_per_day,
+                     usable_si=usable_si)
 
 
 def claim_level(terms: PolicyTerms, claim: ClaimInput, payable: float, steps: list[Step], issues: list[Issue], *,
@@ -346,9 +355,11 @@ def claim_level(terms: PolicyTerms, claim: ClaimInput, payable: float, steps: li
 
 
 def calculate_claim(terms: PolicyTerms, claim: ClaimInput) -> ClaimResult:
+    terms, claim = for_patient(terms, claim)
     lv = line_level(terms, claim)
     steps, issues = lv.steps, lv.issues
-    payable = round(claim_level(terms, claim, lv.payable, steps, issues), 2)
+    available = max(0.0, lv.usable_si + terms.cumulative_bonus_amount - claim.si_already_used)
+    payable = round(claim_level(terms, claim, lv.payable, steps, issues, available=available), 2)
     insurer_pays = 0.0 if lv.blocked else payable
     return ClaimResult(
         total_billed=round(lv.gross, 2),

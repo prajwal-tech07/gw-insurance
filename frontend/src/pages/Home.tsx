@@ -5,15 +5,17 @@ import { Card, Disclaimer, Notice } from "../components/ui";
 import type { Alert } from "../types";
 
 const FEATURES: { tab: Tab; icon: string; title: string; text: string }[] = [
-  { tab: "policies", icon: "📄", title: "1. Decode your policy", text: "Upload the policy PDF. Every term is shown with the page and the exact sentence it came from, plus benefits you may not be using and renewal reminders." },
-  { tab: "estimate", icon: "🏥", title: "2. Before admission", text: "Enter the hospital's estimate and room options. See what the insurer pays and which room avoids the proportionate cut." },
-  { tab: "bill", icon: "🧾", title: "3. Check the final bill", text: "Each bill line is checked against IRDAI's Lists I-IV and your limits, step by step, with the rule behind every cut." },
-  { tab: "multi", icon: "🔀", title: "4. Several policies", text: "Company policy, personal policy and super top-up: find the claim order that leaves you paying least and keeps your bonus." },
-  { tab: "rejection", icon: "⚖️", title: "5. Claim rejected or cut?", text: "Paste the insurer's letter. Each reason is checked against dated IRDAI rules and similar consumer court rulings." },
-  { tab: "complaints", icon: "📨", title: "6. Complain and track", text: "Get the insurer letter, Bima Bharosa text and Ombudsman complaint, then track every deadline." },
-  { tab: "vault", icon: "🗂️", title: "7. Family insurance vault", text: "All the family's policies in one place, checked for missing nominees, lapsing premiums and lost papers, with a sheet to share." },
-  { tab: "death", icon: "🕊️", title: "8. Death claim help", text: "Documents to send, the 3-year rule, the insurer's 15-day deadline, other money the family may be owed, and the letters." },
-  { tab: "scam", icon: "🛡️", title: "9. Scam check", text: "Paste a call or message about a bonus, refund or KYC. See the red flags and where to report it." },
+  { tab: "journey", icon: "🧭", title: "1. Policy journey (demo)", text: "One family's health policy from purchase to claim, life changes, reassessment and endorsement, worked out live by the rules engine." },
+  { tab: "plans", icon: "🏛️", title: "2. Insurance plans", text: "As the insurer: define plans, cover rules, prices and underwriting. As a customer: get a premium quote step by step and buy." },
+  { tab: "policies", icon: "📄", title: "3. Decode your policy", text: "Upload the policy PDF. Every term is shown with the page and the exact sentence it came from, plus benefits you may not be using and renewal reminders." },
+  { tab: "rules", icon: "📜", title: "4. Policy rules, claims and changes", text: "Your policy as a rulebook; whether a claim meets every condition; whether your cover is still enough; and endorsements with the new premium and versions kept." },
+  { tab: "protect", icon: "🛡️", title: "5. Protect your cover", text: "What you must declare when buying or porting (so a claim is never rejected for non-disclosure), and how to stay covered when you change jobs or retire." },
+  { tab: "estimate", icon: "🏥", title: "6. Before admission", text: "Enter the hospital's estimate and room options. See what the insurer pays and which room avoids the proportionate cut." },
+  { tab: "bill", icon: "🧾", title: "7. Check the final bill", text: "Each bill line is checked against IRDAI's Lists I-IV and your limits, step by step, with the rule behind every cut." },
+  { tab: "audit", icon: "🔍", title: "8. Settlement audit", text: "Partly paid? Check every deduction in the insurer's settlement against your bill, your policy and IRDAI's rules, and see how much to ask back." },
+  { tab: "multi", icon: "🔀", title: "9. Several policies", text: "Company policy, personal policy and super top-up: find the claim order that leaves you paying least and keeps your bonus." },
+  { tab: "rejection", icon: "⚖️", title: "10. Claim rejected?", text: "Paste the insurer's letter. Each reason is checked against dated IRDAI rules and similar consumer court rulings." },
+  { tab: "complaints", icon: "📨", title: "11. Complain and track", text: "Get the insurer letter, Bima Bharosa text and Ombudsman complaint, then track every deadline." },
 ];
 
 export function Home() {
@@ -26,14 +28,14 @@ export function Home() {
       <section className="hero">
         <h2>{t("appTagline")}</h2>
         <p>
-          Most claims are approved, but many pay less than people expect because of room-rent limits, items insurers do
-          not pay, sub-limits and waiting periods. ClaimSaathi shows you the cuts before they happen, helps you challenge
-          the wrong ones, and keeps the whole family's insurance in order.
+          Most claims are approved, but many are paid only in part, and claims are rejected for illnesses left off the
+          proposal form. ClaimSaathi explains how your policy is defined and changes, shows the cuts before they happen,
+          checks every deduction after, and helps you get back what was wrongly cut.
         </p>
         <div className="row">
           <button type="button" onClick={() => setTab("policies")}>Start with your policy</button>
-          <button type="button" className="secondary" onClick={() => setTab("rejection")}>I have a rejection letter</button>
-          <button type="button" className="secondary" onClick={() => setTab("scam")}>Check a suspicious call</button>
+          <button type="button" className="secondary" onClick={() => setTab("audit")}>My claim was paid only in part</button>
+          <button type="button" className="secondary" onClick={() => setTab("rejection")}>My claim was rejected</button>
         </div>
       </section>
 
@@ -63,7 +65,7 @@ export function Home() {
         <ul className="plain">
           <li><strong>The AI reads, the code calculates.</strong> Payouts are worked out by fixed rules you can see, never guessed by a model.</li>
           <li><strong>Rules with dates.</strong> Each IRDAI rule has its start and end date, so the version in force on your claim date is used.</li>
-          <li><strong>Your documents are not stored.</strong> Files are read in memory; only the policy terms and vault details you save are kept on this computer.</li>
+          <li><strong>Your documents are not stored.</strong> Files are read in memory; only the policy terms, complaints and trackers you save are kept on this computer.</li>
           <li>
             Reader: {health ? (health.ai_enabled ? `rules + AI cross-check (${health.ai_model})` : "rule-based (free, offline). Add an API key to turn on the AI cross-check.") : "connecting..."}
             {health && !health.ocr_available && " Photo/scanned-page reading is off (Tesseract not installed)."}

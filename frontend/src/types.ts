@@ -42,7 +42,25 @@ export interface PolicyTerms {
   no_claim_bonus_at_risk: number;
   premium_mode: PremiumMode;
   benefits: PolicyBenefit[];
+  /** sum_insured is the current total; these are the parts added later (waiting periods restart on each). */
+  si_increases: SiIncrease[];
+  history: PolicyChangeRecord[];
+  /** Set when bought from a plan in this app. */
+  plan_id: string | null;
+  zone: Zone | null;
+  members: Member[];
+  addons: string[];
+  annual_premium: number | null;
 }
+
+export type Zone = "A" | "B" | "C";
+export type Relation = "self" | "spouse" | "son" | "daughter" | "father" | "mother" | "other";
+export interface MemberCondition { name: string; since: string | null }
+export interface Member { name: string; relation: Relation; birth_date: string; since: string | null; conditions: MemberCondition[] }
+
+export interface SiIncrease { amount: number; since: string; note: string }
+export type ChangeVia = "renewal" | "port" | "migration" | "mid_term";
+export interface PolicyChangeRecord { on: string; via: ChangeVia; summary: string[] }
 
 export interface ExtractedField {
   key: string;
@@ -163,7 +181,7 @@ export interface DraftInput {
   complainant_name: string; address: string; phone: string; email: string; insurer: string; policy_number: string;
   claim_number: string; patient_name: string; hospital: string; admission_date: string | null; claimed_amount: number;
   paid_amount: number; rejection_date: string | null; grievance_filed_on: string | null; grievance_reference: string;
-  findings: Finding[]; extra_facts: string; polish_with_ai: boolean;
+  findings: Finding[]; extra_facts: string; polish_with_ai: boolean; disputed_amount: number | null;
 }
 export interface DraftResult {
   insurer_letter: string; bima_bharosa_text: string; ombudsman_text: string; amount_disputed: number;
@@ -206,58 +224,168 @@ export interface RenewalStatus {
   at_stake: string[]; notes: Note[]; unused_benefits: string[]; premium_check: Note | null;
 }
 
-// ---------------------------------------------------------------- family vault
+// ---------------------------------------------------------------- home alerts and post-hospitalisation bills
 
-export type VaultKind = "health" | "term_life" | "life_savings" | "personal_accident" | "critical_illness" | "motor" | "home" | "travel" | "other";
-export type NomineeRelation = "" | "spouse" | "child" | "parent" | "sibling" | "other_relative" | "other";
-export interface VaultEntryData {
-  kind: VaultKind; insurer: string; policy_number: string; plan_name: string; holder: string; insured: string;
-  cover_amount: number; premium: number; premium_mode: PremiumMode; start_date: string | null; revival_date: string | null;
-  next_due: string | null; end_date: string | null; nominee: string; nominee_relation: NomineeRelation;
-  assigned_to_lender: boolean; agent_contact: string; claim_helpline: string; documents_at: string; notes: string;
-}
-export type DueStatus = "none" | "ok" | "due_soon" | "grace" | "lapsed" | "ended";
-export interface VaultEntry extends VaultEntryData {
-  id: number; checks: Note[]; due_status: DueStatus; days_to_due: number | null; grace_until: string | null;
-}
-export interface VaultSummary {
-  entries: VaultEntry[]; health_policies: number; life_cover: number; accident_cover: number; health_cover: number;
-  yearly_premium: number; missing_nominee: number; due_soon: number; emergency_sheet: string;
-}
-
-// ---------------------------------------------------------------- death claim helper
-
-export type DeathClaimKind = "term_life" | "life_savings" | "personal_accident" | "health" | "other";
-export interface DeathClaimInput {
-  kind: DeathClaimKind; insurer: string; policy_number: string; life_assured: string; claimant_name: string;
-  claimant_relation: string; claimant_is_nominee: boolean | null; cover_amount: number; policy_start: string | null;
-  revival_date: string | null; date_of_death: string; place_of_death: "hospital" | "home" | "other";
-  cause: "illness" | "accident" | "suicide" | "unknown"; intimated_on: string | null; under_investigation: boolean;
-  assigned_to_lender: boolean; has_accident_cover: boolean; phone: string; email: string; bank_rate: number | null;
-}
-export interface OtherCover { name: string; what: string; how: string; source_url: string; status: string }
-export interface DeathClaimResult {
-  contestable: "no" | "limited" | "not_applicable" | "unknown"; contest_note: string; contest_until: string | null;
-  notes: Note[]; documents: string[]; deadline: string | null; days_left: number | null; deadline_note: string;
-  steps: string[]; other_money: OtherCover[]; intimation_letter: string; follow_up_letter: string | null;
-  interest_due: number | null;
-}
-
-// ---------------------------------------------------------------- scam checker and alerts
-
-export interface ScamFlag { code: string; title: string; level: "high" | "medium"; evidence: string; explanation: string; rule_ids: string[] }
-export interface ScamLink { text: string; domain: string; level: "high" | "medium" | "info"; note: string }
-export interface ReportChannel { name: string; how: string; url: string | null }
-export interface ScamResult {
-  risk: "high" | "medium" | "low"; headline: string; flags: ScamFlag[]; links: ScamLink[]; phone_numbers: string[];
-  what_to_do: string[]; report: ReportChannel[]; note: string;
-}
-
-export interface Alert { level: Tone; title: string; text: string; tab: "policies" | "vault" | "complaints" | "bill" }
+export interface Alert { level: Tone; title: string; text: string; tab: "policies" | "complaints" | "bill" }
 
 export interface PostHospBill { on: string; description: string; amount: number }
 export interface PostHospData { title: string; discharge_date: string; post_days: number; bills: PostHospBill[] }
 export interface PostHospTracker extends PostHospData {
   id: number; window_ends: string; days_left: number; status: "open" | "closing" | "closed";
   claimable: number; outside: string[]; next_step: string;
+}
+
+// ---------------------------------------------------------------- policy rules, eligibility, changes
+
+export interface RulebookItem { title: string; value: string; meaning: string; status: "ok" | "warn" | "info"; rule_ids: string[] }
+export interface RulebookSection { key: string; title: string; items: RulebookItem[] }
+export interface Rulebook { policy_name: string; summary: string; sections: RulebookSection[] }
+
+export interface EligibilityFacts {
+  admission_date: string; diagnosis: string; is_accident: boolean; is_pre_existing: boolean | null;
+  condition_since: string | null; member: string | null;
+  patient_age: number | null; stay_hours: number | null; is_day_care: boolean; si_already_used: number;
+  estimated_bill: number | null;
+}
+export interface EligibilityInput extends EligibilityFacts { terms: PolicyTerms }
+export interface Condition { name: string; status: "pass" | "fail" | "check"; explanation: string; rule_ids: string[] }
+export interface EligibilityResult {
+  verdict: "eligible" | "not_eligible" | "check"; headline: string; conditions: Condition[]; cover_usable: number;
+  payout: ClaimResult | null;
+  version_note: string;
+}
+
+export interface ChangeScenario {
+  diagnosis: string; is_pre_existing: boolean | null; is_accident: boolean; patient_age: number | null;
+  for_new_member: boolean; condition_since: string | null; bill_amount: number; room_days: number; room_rent_per_day: number;
+  medicines_and_tests: number; admission_date: string | null;
+}
+export interface ChangeInput { terms: PolicyTerms; new_terms: PolicyTerms; on: string; via: ChangeVia; scenario: ChangeScenario }
+export interface TermChange {
+  field: string; label: string; before: string; after: string; effect: "better" | "worse" | "neutral";
+  explanation: string; rule_ids: string[];
+}
+export interface LayerStatus {
+  label: string; amount: number; since: string | null; initial_until: string | null; specific_until: string | null;
+  ped_until: string | null;
+}
+export interface PayoutPoint { admission_date: string; label: string; before: number; after: number; after_blocked: boolean; note: string }
+export interface ChangeResult {
+  summary: string; new_terms: PolicyTerms; changes: TermChange[]; layers: LayerStatus[]; timeline: PayoutPoint[];
+  before: ClaimResult; after: ClaimResult; notes: Note[];
+}
+
+// ---------------------------------------------------------------- insurer plans, premiums, endorsements
+
+export interface AgeBand { max_age: number; premium: number }
+export interface SiFactor { sum_insured: number; factor: number }
+export interface AddOn { key: string; name: string; loading_percent: number; what: string }
+export interface UnderwritingRule { keywords: string[]; label: string; action: "accept" | "load" | "decline"; loading_percent: number }
+export interface Plan {
+  id: string; name: string; insurer: string; description: string; terms: PolicyTerms; base_sum_insured: number;
+  sums_insured: number[]; age_bands: AgeBand[]; si_factors: SiFactor[]; zone_factors: Record<Zone, number>;
+  extra_member_percent: number; copay_discounts: Record<string, number>; addons: AddOn[]; underwriting: UnderwritingRule[];
+  max_entry_age: number; medical_tests_from_age: number; min_entry_age_days: number; min_entry_age: number;
+}
+export interface QuoteInput { members: Member[]; sum_insured: number; zone: Zone; copay_percent: number; addons: string[]; on: string }
+export interface PremiumStep { name: string; detail: string; amount: number; rule_ids: string[] }
+export type UwDecision = "accept" | "load" | "decline" | "refer";
+export interface MemberQuote { name: string; age: number; band: string; premium: number; loading_percent: number; decision: UwDecision; notes: string[] }
+export interface Quote {
+  plan_id: string; plan_name: string; sum_insured: number; zone: Zone; members: MemberQuote[]; steps: PremiumStep[];
+  net_premium: number; gst_percent: number; gst: number; total_premium: number; decision: "accept" | "refer" | "decline";
+  notes: Note[]; terms: PolicyTerms;
+}
+export interface BuyInput extends QuoteInput { policy_name: string }
+export interface BuyResult { policy: SavedPolicy; quote: Quote; document: string }
+
+export interface EndorsementRequest {
+  on: string; via: ChangeVia; sum_insured: number | null; add_members: Member[]; remove_members: string[];
+  zone: Zone | null; copay_percent: number | null; addons: string[] | null;
+  new_conditions: Record<string, MemberCondition[]>; claims_last_year: number; new_terms: PolicyTerms | null;
+  scenario: ChangeScenario;
+}
+export interface PremiumChange { reason: string; change: number; rule_ids: string[] }
+export interface UnderwritingDecision { member: string; applies_to: string; decision: UwDecision; explanation: string; rule_ids: string[] }
+export interface EndorsementResult {
+  number: string; effective: string; approved: boolean; summary: string; new_terms: PolicyTerms;
+  old_premium: number | null; new_premium: number | null; premium_changes: PremiumChange[]; premium_due_now: number | null;
+  underwriting: UnderwritingDecision[]; change: ChangeResult; document: string;
+}
+export interface EndorseSaved { policy: SavedPolicy; endorsement: EndorsementResult; version: number }
+export interface PolicyVersion {
+  version: number; effective_from: string; kind: "issued" | "endorsement" | "saved"; terms: PolicyTerms;
+  premium: number | null; document: string; created_at: string;
+}
+
+export interface AdequacyInput {
+  terms: PolicyTerms; on: string; room_rent_per_day: number; major_treatment_cost: number;
+  medical_inflation_percent: number; years_ahead: number;
+}
+export interface AdequacyCheck { name: string; status: "ok" | "warn" | "bad"; explanation: string; rule_ids: string[] }
+export interface AdequacyResult {
+  verdict: "adequate" | "underinsured"; headline: string; checks: AdequacyCheck[]; recommended_sum_insured: number;
+  room_cut_example: ClaimResult | null; notes: Note[];
+}
+
+export interface JourneyStep { stage: string; title: string; text: string; facts: [string, string][]; tone: Tone; rule_ids: string[] }
+export interface Journey { title: string; steps: JourneyStep[] }
+
+// ---------------------------------------------------------------- settlement audit
+
+export interface SettlementDeduction { description: string; billed: number | null; amount: number; reason: string }
+export interface ParsedSettlement {
+  claimed_amount: number | null; paid_amount: number | null; claim_number: string; deductions: SettlementDeduction[];
+  skipped: string[]; warnings: string[];
+}
+export interface SettlementAuditInput {
+  terms: PolicyTerms; claim: ClaimInput; paid_amount: number; claimed_amount: number | null; deductions: SettlementDeduction[];
+}
+export interface DeductionCheck {
+  description: string; reason: string; amount: number; lines: string[]; code: string; label: string; verdict: Verdict;
+  allowed: number | null; at_stake: number; explanation: string; what_to_do: string; rule_ids: string[];
+}
+export interface SettlementAudit {
+  expected: ClaimResult; claimed: number; paid: number; shortfall: number; listed: number; unexplained: number;
+  likely_wrong: number; questionable: number; checks: DeductionCheck[]; notes: Note[]; summary: string; analysis: AnalysisResult;
+}
+
+// ---------------------------------------------------------------- disclosure check
+
+export type HealthFactKind = "condition" | "medicine" | "test" | "hospitalisation" | "surgery" | "habit";
+export interface HealthFact { kind: HealthFactKind; name: string; since: string | null; ongoing: boolean }
+export interface DisclosurePerson { name: string; relation: Relation; birth_date: string; facts: HealthFact[] }
+export interface DisclosureInput {
+  people: DisclosurePerson[]; start_date: string; via: "new" | "port"; continuous_since: string | null; plan_id: string | null;
+}
+export interface FactAdvice {
+  person: string; kind: HealthFactKind; name: string; since: string | null; declare: "must" | "should";
+  pre_existing: boolean | null; condition: string | null; explanation: string; rule_ids: string[];
+}
+export interface PersonDecision {
+  person: string; age: number; decision: "accept" | "load" | "refer" | "decline"; loading_percent: number; notes: string[];
+}
+export interface DisclosureResult {
+  advice: FactAdvice[]; warnings: Note[]; decisions: PersonDecision[]; plan_name: string | null; lookback_months: number;
+  lookback_from: string; ped_covered_from: string | null; moratorium_from: string | null; moratorium_note: string;
+  checklist: string[]; record: string; record_hash: string;
+}
+
+// ---------------------------------------------------------------- cover continuity
+
+export type ContinuityEvent = "leaving_job" | "retiring" | "porting";
+export interface ContinuityInput {
+  event: ContinuityEvent; on: string; cover_ends: string; cover_since: string | null; cover_sum_insured: number;
+  /** Members with their illnesses, or `family` with health facts (judged by the disclosure rules). */
+  people?: Member[]; family?: DisclosurePerson[]; plan_id: string; sum_insured: number; zone: Zone;
+}
+export interface WaitDate { label: string; covered_from: string; gap: boolean }
+export interface ContinuityOption {
+  key: "convert" | "buy_now" | "buy_after" | "port"; title: string; start: string; premium: number | null;
+  decision: "accept" | "refer" | "decline" | null; waits: WaitDate[]; uncovered: string[]; tone: Tone; points: string[];
+  rule_ids: string[];
+}
+export interface ContinuityResult {
+  headline: string; days_left: number; plan_name: string; options: ContinuityOption[]; best: string; checklist: string[];
+  notes: Note[];
 }

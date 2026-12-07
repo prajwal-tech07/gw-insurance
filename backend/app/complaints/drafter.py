@@ -42,6 +42,13 @@ def _grounds(findings: list[Finding]) -> list[str]:
     return lines
 
 
+def _disputed(inp: DraftInput) -> float:
+    """What to ask back: the audited amount if there is one, else everything not paid."""
+    if inp.disputed_amount is not None:
+        return inp.disputed_amount
+    return max(0.0, inp.claimed_amount - inp.paid_amount)
+
+
 def _outcome(inp: DraftInput) -> str:
     if inp.paid_amount > 0:
         return f"you settled only {rupees(inp.paid_amount)} on {_d(inp.rejection_date)}"
@@ -49,7 +56,7 @@ def _outcome(inp: DraftInput) -> str:
 
 
 def insurer_letter(inp: DraftInput, today: date) -> str:
-    disputed = max(0.0, inp.claimed_amount - inp.paid_amount)
+    disputed = _disputed(inp)
     grounds = _grounds(inp.findings) or [
         "The decision is not supported by the policy terms. Please state the specific clause and evidence relied on."]
     patient = inp.patient_name or inp.complainant_name
@@ -91,7 +98,7 @@ def insurer_letter(inp: DraftInput, today: date) -> str:
 
 
 def bima_bharosa_text(inp: DraftInput) -> str:
-    disputed = max(0.0, inp.claimed_amount - inp.paid_amount)
+    disputed = _disputed(inp)
     grounds = [f.reason_label for f in inp.findings if f.verdict in CHALLENGE]
     ref = f" (grievance ref. {inp.grievance_reference})" if inp.grievance_reference else ""
     return (
@@ -104,7 +111,7 @@ def bima_bharosa_text(inp: DraftInput) -> str:
 
 
 def ombudsman_text(inp: DraftInput, today: date) -> str:
-    disputed = max(0.0, inp.claimed_amount - inp.paid_amount)
+    disputed = _disputed(inp)
     grounds = _grounds(inp.findings) or ["The decision is not supported by the policy terms."]
     cap = rule_for("ombudsman_cap", today)
     lines = [
@@ -170,7 +177,7 @@ def draft(inp: DraftInput, today: date | None = None, client: Any = None) -> Dra
         insurer_letter=letter,
         bima_bharosa_text=bima_bharosa_text(inp),
         ombudsman_text=ombudsman_text(inp, today),
-        amount_disputed=max(0.0, inp.claimed_amount - inp.paid_amount),
+        amount_disputed=_disputed(inp),
         polished_by_ai=polished,
         notes=notes,
     )

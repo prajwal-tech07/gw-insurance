@@ -1,4 +1,5 @@
-"""SQLite storage for saved policies, complaint trackers, the family vault and court cases.
+"""SQLite storage for saved policies and their versions, plans, complaint trackers, post-hospitalisation bills
+and court cases.
 
 Uploaded documents are never stored: only the policy terms the user confirms.
 """
@@ -7,12 +8,12 @@ import logging
 import sqlite3
 from collections.abc import Callable, Iterator
 from contextlib import contextmanager
-from datetime import datetime
+from datetime import date, datetime
 
 from pydantic import ValidationError
 
 from app.config import db_path
-from app.models import Case, ComplaintData, PolicyTerms, PostHospData, SavedPolicy, VaultEntryData
+from app.models import Case, ComplaintData, Plan, PolicyTerms, PolicyVersion, PostHospData, SavedPolicy
 
 log = logging.getLogger(__name__)
 
@@ -30,17 +31,27 @@ CREATE TABLE IF NOT EXISTS complaints (
     created_at TEXT NOT NULL,
     updated_at TEXT NOT NULL
 );
-CREATE TABLE IF NOT EXISTS vault (
-    id INTEGER PRIMARY KEY AUTOINCREMENT,
-    data_json TEXT NOT NULL,
-    created_at TEXT NOT NULL,
-    updated_at TEXT NOT NULL
-);
 CREATE TABLE IF NOT EXISTS post_hosp (
     id INTEGER PRIMARY KEY AUTOINCREMENT,
     data_json TEXT NOT NULL,
     created_at TEXT NOT NULL,
     updated_at TEXT NOT NULL
+);
+CREATE TABLE IF NOT EXISTS plans (
+    id TEXT PRIMARY KEY,
+    data_json TEXT NOT NULL,
+    updated_at TEXT NOT NULL
+);
+CREATE TABLE IF NOT EXISTS policy_versions (
+    policy_id INTEGER NOT NULL,
+    version INTEGER NOT NULL,
+    effective_from TEXT NOT NULL,
+    kind TEXT NOT NULL,
+    terms_json TEXT NOT NULL,
+    premium REAL,
+    document TEXT NOT NULL DEFAULT '',
+    created_at TEXT NOT NULL,
+    PRIMARY KEY (policy_id, version)
 );
 CREATE TABLE IF NOT EXISTS cases (
     id TEXT PRIMARY KEY,
@@ -119,7 +130,81 @@ def update_policy(policy_id: int, name: str, terms: PolicyTerms) -> SavedPolicy 
 
 def delete_policy(policy_id: int) -> bool:
     with connect() as conn:
+        conn.execute("DELETE FROM policy_versions WHERE policy_id = ?", (policy_id,))
         return conn.execute("DELETE FROM policies WHERE id = ?", (policy_id,)).rowcount > 0
+
+
+# ---------------------------------------------------------------- policy versions (endorsements)
+
+def _version(row: sqlite3.Row) -> PolicyVersion:
+    return PolicyVersion(version=row["version"], effective_from=row["effective_from"], kind=row["kind"],
+                         terms=PolicyTerms.model_validate_json(row["terms_json"]), premium=row["premium"],
+                         document=row["document"], created_at=row["created_at"])
+
+
+def list_versions(policy_id: int) -> list[PolicyVersion]:
+    with connect() as conn:
+        rows = conn.execute("SELECT * FROM policy_versions WHERE policy_id = ? ORDER BY version", (policy_id,)).fetchall()
+    return _readable(rows, _version)
+
+
+def add_version(policy_id: int, effective_from: date, kind: str, terms: PolicyTerms, premium: float | None,
+                document: str = "") -> PolicyVersion:
+    with connect() as conn:
+        last = conn.execute("SELECT MAX(version) FROM policy_versions WHERE policy_id = ?", (policy_id,)).fetchone()[0]
+        version = (last or 0) + 1
+        conn.execute("INSERT INTO policy_versions (policy_id, version, effective_from, kind, terms_json, premium, document,"
+                     " created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
+                     (policy_id, version, effective_from.isoformat(), kind, terms.model_dump_json(), premium, document,
+                      _now()))
+        row = conn.execute("SELECT * FROM policy_versions WHERE policy_id = ? AND version = ?",
+                           (policy_id, version)).fetchone()
+    return _version(row)
+
+
+def version_on(policy_id: int, on: date) -> PolicyVersion | None:
+    """The version in force on a date: the latest one that took effect on or before it."""
+    candidates = [v for v in list_versions(policy_id) if v.effective_from <= on]
+    return candidates[-1] if candidates else None
+
+
+# ---------------------------------------------------------------- insurer plans
+
+def list_plans() -> list[Plan]:
+    from app.products.plans import default_plans
+
+    with connect() as conn:
+        if conn.execute("SELECT COUNT(*) FROM plans").fetchone()[0] == 0:
+            # Two first requests can both find the table empty: the second one's inserts are skipped, not an error.
+            for plan in default_plans():
+                conn.execute("INSERT OR IGNORE INTO plans (id, data_json, updated_at) VALUES (?, ?, ?)",
+                             (plan.id, plan.model_dump_json(), _now()))
+        rows = conn.execute("SELECT * FROM plans ORDER BY rowid").fetchall()
+    return _readable(rows, lambda r: Plan.model_validate_json(r["data_json"]))
+
+
+def get_plan(plan_id: str) -> Plan | None:
+    return next((p for p in list_plans() if p.id == plan_id), None)
+
+
+def save_plan(plan: Plan) -> Plan:
+    list_plans()  # seed first, so saving one plan does not hide the defaults
+    with connect() as conn:
+        conn.execute("INSERT INTO plans (id, data_json, updated_at) VALUES (?, ?, ?) ON CONFLICT(id) DO UPDATE SET "
+                     "data_json = excluded.data_json, updated_at = excluded.updated_at",
+                     (plan.id, plan.model_dump_json(), _now()))
+    return plan
+
+
+def delete_plan(plan_id: str) -> bool:
+    with connect() as conn:
+        return conn.execute("DELETE FROM plans WHERE id = ?", (plan_id,)).rowcount > 0
+
+
+def reset_plans() -> list[Plan]:
+    with connect() as conn:
+        conn.execute("DELETE FROM plans")
+    return list_plans()
 
 
 # ---------------------------------------------------------------- complaints
@@ -171,34 +256,6 @@ def list_cases() -> list[Case]:
     with connect() as conn:
         rows = conn.execute("SELECT id, data_json FROM cases ORDER BY id").fetchall()
     return _readable(rows, lambda r: Case.model_validate_json(r["data_json"]))
-
-
-# ---------------------------------------------------------------- family vault
-
-def create_vault_entry(data: VaultEntryData) -> int:
-    now = _now()
-    with connect() as conn:
-        cur = conn.execute("INSERT INTO vault (data_json, created_at, updated_at) VALUES (?, ?, ?)",
-                           (data.model_dump_json(), now, now))
-        return int(cur.lastrowid)
-
-
-def list_vault() -> list[tuple[int, VaultEntryData]]:
-    with connect() as conn:
-        rows = conn.execute("SELECT * FROM vault ORDER BY id").fetchall()
-    return _readable(rows, lambda r: (r["id"], VaultEntryData.model_validate_json(r["data_json"])))
-
-
-def update_vault_entry(entry_id: int, data: VaultEntryData) -> bool:
-    with connect() as conn:
-        cur = conn.execute("UPDATE vault SET data_json = ?, updated_at = ? WHERE id = ?",
-                           (data.model_dump_json(), _now(), entry_id))
-        return cur.rowcount > 0
-
-
-def delete_vault_entry(entry_id: int) -> bool:
-    with connect() as conn:
-        return conn.execute("DELETE FROM vault WHERE id = ?", (entry_id,)).rowcount > 0
 
 
 # ---------------------------------------------------------------- post-hospitalisation bill trackers

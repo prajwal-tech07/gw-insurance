@@ -26,8 +26,10 @@ def _deductible(p: PolicyForClaim) -> float:
     return p.terms.deductible
 
 
-def _cover_left(p: PolicyForClaim) -> float:
-    return max(0.0, p.terms.sum_insured + p.terms.cumulative_bonus_amount - p.si_already_used)
+def _cover_left(p: PolicyForClaim, lv: LineLevel | None = None) -> float:
+    """Cover this policy has left for this claim (a recent increase may still be in its waiting periods)."""
+    si = lv.usable_si if lv is not None else p.terms.sum_insured
+    return max(0.0, si + p.terms.cumulative_bonus_amount - p.si_already_used)
 
 
 def _claim_for(p: PolicyForClaim, claim: ClaimInput) -> ClaimInput:
@@ -54,7 +56,7 @@ def _run(order: tuple[PolicyForClaim, ...], levels: dict[str, LineLevel], claims
                 if p.terms.policy_kind in TOP_UPS:
                     deductible = max(0.0, deductible - paid)  # earlier payments count towards a top-up's deductible
                 pays = claim_level(p.terms, claims[p.label], settled, [], [],
-                                   deductible=deductible, available=_cover_left(p))
+                                   deductible=deductible, available=_cover_left(p, lv))
                 pays = max(0.0, min(pays, total - paid))
                 share = pays / settled
                 residual = [left - s * share for left, s in zip(residual, settle)]

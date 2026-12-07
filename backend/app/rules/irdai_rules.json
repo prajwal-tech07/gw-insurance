@@ -360,178 +360,162 @@
       }
     },
     {
-      "id": "LIFE-GRACE",
-      "group": "life_grace",
-      "title": "Life policy grace period: 30 days (15 days for monthly premiums)",
-      "plain": "A life policy has a grace period of 30 days after the premium due date (15 days for monthly premiums). During it the policy stays in force and the life cover continues. If the premium is not paid by then, the policy lapses; it can usually be revived within the period the policy allows.",
-      "effective_from": "2024-09-05",
-      "effective_to": null,
-      "status": "in_force",
-      "date_note": "Text verified from the Master Circular (5 Sep 2024).",
-      "source": {
-        "name": "IRDAI Master Circular on Protection of Policyholders' Interests, 2024",
-        "reference": "IRDAI/PP&GR/CIR/MISC/117/9/2024 dated 5 Sep 2024, Part A: grace period, lapse and revival",
-        "url": "https://caalley.com/irdai_mc/MC_Protection_of_Policyholders_interests_2024.pdf",
-        "also": "https://irdai.gov.in/web/guest/document-detail?documentId=5625747"
-      }
-    },
-    {
-      "id": "LIFE-45",
-      "group": "life_incontestable",
-      "title": "After 3 years a life policy cannot be questioned on any ground",
-      "plain": "No life insurance policy can be called in question on any ground after 3 years from the policy date: the later of the issue date, the start of risk, the revival date or the rider date (Section 45, Insurance Act, 1938). Within those 3 years the insurer can question it only for fraud or for a wrong or hidden material fact, and must give its reasons in writing.",
-      "effective_from": null,
-      "effective_to": null,
-      "status": "in_force",
-      "date_note": "Section 45 as amended by the Insurance Laws (Amendment) Act, 2015. The 3-year rule is restated in the IRDAI Master Circular of 5 Sep 2024 (text verified); the grounds within 3 years are in Section 45(2) and 45(4).",
-      "source": {
-        "name": "IRDAI Master Circular on Protection of Policyholders' Interests, 2024",
-        "reference": "Section 45, Insurance Act, 1938; IRDAI/PP&GR/CIR/MISC/117/9/2024 dated 5 Sep 2024, Part A: policy cannot be contested",
-        "url": "https://caalley.com/irdai_mc/MC_Protection_of_Policyholders_interests_2024.pdf",
-        "also": "https://irdai.gov.in/web/guest/document-detail?documentId=5625747"
-      }
-    },
-    {
-      "id": "LIFE-CLAIM-01",
-      "group": "life_claim_process",
-      "title": "No claim rejected for missing documents or late intimation; rejection needs evidence",
-      "plain": "No claim shall be rejected or closed because documents are missing or because it was intimated late. No claim shall be repudiated without legally tenable evidence.",
-      "effective_from": "2024-09-05",
-      "effective_to": null,
-      "status": "in_force",
-      "date_note": "Text verified from the Master Circular (5 Sep 2024).",
-      "source": {
-        "name": "IRDAI Master Circular on Protection of Policyholders' Interests, 2024",
-        "reference": "IRDAI/PP&GR/CIR/MISC/117/9/2024 dated 5 Sep 2024, Part A: at the time of claim",
-        "url": "https://caalley.com/irdai_mc/MC_Protection_of_Policyholders_interests_2024.pdf",
-        "also": "https://irdai.gov.in/web/guest/document-detail?documentId=5625747"
-      }
-    },
-    {
-      "id": "DEATH-TAT",
-      "group": "death_claim_timeline",
-      "title": "Death claims: settle in 15 days (45 if investigated), or pay interest",
-      "plain": "A life insurer must settle a death claim within 15 days of the claim being intimated, or within 45 days if the claim needs investigation. If it is late, it must pay interest at the bank rate plus 2% from the date of intimation until payment, on its own, along with the claim.",
-      "effective_from": "2024-09-05",
-      "effective_to": null,
-      "status": "in_force",
-      "date_note": "Text verified from the Master Circular (5 Sep 2024).",
-      "source": {
-        "name": "IRDAI Master Circular on Protection of Policyholders' Interests, 2024",
-        "reference": "IRDAI/PP&GR/CIR/MISC/117/9/2024 dated 5 Sep 2024, Part A: turnaround time for settlement of claims",
-        "url": "https://caalley.com/irdai_mc/MC_Protection_of_Policyholders_interests_2024.pdf",
-        "also": "https://irdai.gov.in/web/guest/document-detail?documentId=5625747"
-      }
-    },
-    {
-      "id": "NOMINEE-01",
-      "group": "nomination",
-      "title": "Nomination is mandatory for life policies and can be changed any time",
-      "plain": "A nominee is needed so the claim can be paid on the death of the life assured. You can name more than one nominee with a share for each, appoint someone to receive the money for a minor nominee, and change the nomination at any time during the policy.",
-      "effective_from": "2024-09-05",
-      "effective_to": null,
-      "status": "in_force",
-      "date_note": "Text verified from the Master Circular (5 Sep 2024).",
-      "source": {
-        "name": "IRDAI Master Circular on Protection of Policyholders' Interests, 2024",
-        "reference": "IRDAI/PP&GR/CIR/MISC/117/9/2024 dated 5 Sep 2024, Part A: nomination",
-        "url": "https://caalley.com/irdai_mc/MC_Protection_of_Policyholders_interests_2024.pdf",
-        "also": "https://irdai.gov.in/web/guest/document-detail?documentId=5625747"
-      }
-    },
-    {
-      "id": "NOM-39",
-      "group": "beneficial_nominee",
-      "title": "Only a spouse, parent or child can be a 'beneficial nominee'",
-      "plain": "Under Section 39 of the Insurance Act (amended 2015), a nominee who is the policyholder's spouse, parent or child can be a beneficial nominee. Any other nominee receives the money on behalf of the legal heirs. Courts differ on how far even a beneficial nominee excludes legal heirs, so a Will is the surest way to decide who keeps the money.",
+      "id": "SI-ENHANCE",
+      "group": "si_enhancement",
+      "title": "A higher sum insured gets fresh waiting periods on the extra amount",
+      "plain": "When you raise the sum insured, the insurer may ask fresh questions (underwrite) only for the increase. Waiting periods start again for the extra amount only: until they end, a claim they apply to can use only the cover you had before.",
       "effective_from": null,
       "effective_to": null,
       "status": "reported",
-      "date_note": "Section 39(7), Insurance Act, 1938 as amended in 2015; High Court rulings differ on its effect (2023-2025).",
+      "date_note": "Underwriting only on the increase is in the Master Circular (29 May 2024, Chapter I para 10(c)). Fresh waiting periods on the increase are standard policy wording; check your policy.",
       "source": {
-        "name": "Trilegal / Mondaq: the rights of nominees of insurance policies explained",
-        "reference": "Section 39, Insurance Act, 1938",
-        "url": "https://www.mondaq.com/india/wills-intestacy-estate-planning/1642418/cracking-the-code-the-rights-of-nominees-of-insurance-policies-explained"
+        "name": "Care Health Insurance: standard list of medical exclusions (waiting periods)",
+        "reference": "'On Renewal, if an enhanced Sum Insured is applied, the Waiting Periods would apply afresh to the extent of the increase in Sum Insured only.'",
+        "url": "https://cms.careinsurance.com/cms/public/uploads/download_center/standard-list-of-medical-exclusions.pdf",
+        "also": "https://irdai.gov.in/document-detail?documentId=4942918"
       }
     },
     {
-      "id": "ASSIGN-01",
-      "group": "loan_assignment",
-      "title": "A lender gets only the outstanding loan from a death claim",
-      "plain": "If a life policy is assigned to a bank or lender for a loan, the lender is paid only the outstanding loan on the date of death. The balance of the death benefit is paid directly to the nominee's bank account.",
-      "effective_from": "2024-09-05",
+      "id": "FREELOOK-01",
+      "group": "free_look",
+      "title": "30-day free look period on a new policy",
+      "plain": "You have 30 days from receiving the policy document to review its terms. If you are not satisfied, you can cancel it (for policies of one year or more).",
+      "effective_from": "2024-05-29",
       "effective_to": null,
       "status": "in_force",
-      "date_note": "Text verified from the Master Circular (5 Sep 2024).",
+      "date_note": "Text verified from the Master Circular (29 May 2024).",
       "source": {
-        "name": "IRDAI Master Circular on Protection of Policyholders' Interests, 2024",
-        "reference": "IRDAI/PP&GR/CIR/MISC/117/9/2024 dated 5 Sep 2024, Part A: at the time of claim (assigned policies)",
-        "url": "https://caalley.com/irdai_mc/MC_Protection_of_Policyholders_interests_2024.pdf",
-        "also": "https://irdai.gov.in/web/guest/document-detail?documentId=5625747"
+        "name": "IRDAI Master Circular on Health Insurance Business",
+        "reference": "IRDAI/HLT/CIR/PRO/84/5/2024 dated 29 May 2024, Chapter I para 5",
+        "url": "https://irdai.gov.in/document-detail?documentId=4942918",
+        "also": "https://mail.caalley.com/irda24/Master_Circular_on_Health_Insurance_Business_29052024.pdf"
       }
     },
     {
-      "id": "UNCLAIMED-01",
-      "group": "unclaimed_amounts",
-      "title": "Search for unclaimed insurance money on Bima Bharosa",
-      "plain": "Money owed by an insurer and unpaid for over 12 months is an 'unclaimed amount'. Search for it on Bima Bharosa (bimabharosa.irdai.gov.in/Home/UnclaimedAmount) or the insurer's website using any two of: policy number, PAN, name and date of birth of the policyholder. After 10 years it moves to the Senior Citizens' Welfare Fund, and can still be claimed through the insurer for 25 more years.",
-      "effective_from": "2024-09-05",
-      "effective_to": null,
-      "status": "in_force",
-      "date_note": "Text verified from the Master Circular (5 Sep 2024).",
-      "source": {
-        "name": "IRDAI Master Circular on Protection of Policyholders' Interests, 2024",
-        "reference": "IRDAI/PP&GR/CIR/MISC/117/9/2024 dated 5 Sep 2024, Part A: unclaimed amount",
-        "url": "https://caalley.com/irdai_mc/MC_Protection_of_Policyholders_interests_2024.pdf",
-        "also": "https://irdai.gov.in/web/guest/document-detail?documentId=5625747"
-      }
-    },
-    {
-      "id": "SPURIOUS-01",
-      "group": "spurious_calls",
-      "title": "IRDAI does not sell policies, announce bonuses or refund money",
-      "plain": "IRDAI and its officials do not sell insurance, announce bonuses, invest premiums or refund amounts. Anyone calling or messaging as IRDAI about such things is a fraud: IRDAI asks people who get such calls to file a police complaint.",
-      "effective_from": "2024-09-05",
-      "effective_to": null,
-      "status": "in_force",
-      "date_note": "Text verified from the Master Circular (5 Sep 2024); IRDAI has issued similar public notices since 2014.",
-      "source": {
-        "name": "IRDAI Master Circular on Protection of Policyholders' Interests, 2024",
-        "reference": "IRDAI/PP&GR/CIR/MISC/117/9/2024 dated 5 Sep 2024, Part A: caution against spurious/fraudulent calls",
-        "url": "https://caalley.com/irdai_mc/MC_Protection_of_Policyholders_interests_2024.pdf",
-        "also": "https://irdai.gov.in/web/guest/document-detail?documentId=5625747"
-      }
-    },
-    {
-      "id": "PREM-01",
-      "group": "premium_payment",
-      "title": "Pay premiums only into the insurer's own account",
-      "plain": "Premium must be paid only to the insurer's account, directly or through its authorised distribution channel, and you should get a valid receipt at once.",
-      "effective_from": "2024-09-05",
-      "effective_to": null,
-      "status": "in_force",
-      "date_note": "Text verified from the Master Circular (5 Sep 2024).",
-      "source": {
-        "name": "IRDAI Master Circular on Protection of Policyholders' Interests, 2024",
-        "reference": "IRDAI/PP&GR/CIR/MISC/117/9/2024 dated 5 Sep 2024, Part A: payment of premium",
-        "url": "https://caalley.com/irdai_mc/MC_Protection_of_Policyholders_interests_2024.pdf",
-        "also": "https://irdai.gov.in/web/guest/document-detail?documentId=5625747"
-      }
-    },
-    {
-      "id": "LIFE-SUICIDE",
-      "group": "suicide_clause",
-      "title": "Suicide in the first 12 months: at least 80% of premiums paid",
-      "plain": "Life policies usually exclude death by suicide within 12 months of the start or revival of the policy. Even then, the nominee is entitled to at least 80% of the premiums paid (or the fund value for a unit-linked policy). After 12 months, the policy's normal death benefit applies.",
+      "id": "HOSP-24",
+      "group": "hospitalisation_definition",
+      "title": "Hospitalisation means at least 24 hours as an in-patient, except day-care treatment",
+      "plain": "A hospital claim needs admission for at least 24 consecutive hours of in-patient care, except for day-care procedures listed in the policy, which need less than 24 hours. Out-patient (OPD) treatment is covered only if the policy says so.",
       "effective_from": null,
       "effective_to": null,
       "status": "reported",
-      "date_note": "IRDAI product regulations (non-linked and linked products), as reported by insurers and consumer sites.",
+      "date_note": "IRDAI standard definition (Guidelines on Standardization in Health Insurance, 2016). Some newer products cover shorter stays; check your policy.",
       "source": {
-        "name": "IRDAI product regulations on the suicide clause (as reported)",
-        "reference": "IRDAI (Non-Linked / Unit Linked Insurance Products) Regulations",
-        "url": "https://www.kotaklife.com/insurance-guide/about-life-insurance/does-life-insurance-pay-for-suicidal-death",
-        "also": "https://www.tataaia.com/blogs/life-insurance/does-life-insurance-plans-pay-for-deaths-by-suicide.html"
+        "name": "IRDAI Guidelines on Standardization in Health Insurance, 2016 (standard definitions)",
+        "reference": "'Hospitalization means admission in a Hospital for a minimum period of 24 consecutive In-patient Care hours except for specified procedures/treatments'",
+        "url": "https://www.ibai.org/storage/media/latest_update/guidelines-on-standardization-in-health-insurance-2016_17012024-114900.pdf"
+      }
+    },
+    {
+      "id": "GST-HEALTH",
+      "group": "health_gst",
+      "title": "No GST on individual and family health insurance premiums",
+      "plain": "Premiums for individual health policies, including family floaters and senior citizen plans, are exempt from GST for premiums paid on or after 22 September 2025. Group policies (for example from an employer) still carry 18% GST.",
+      "effective_from": "2025-09-22",
+      "effective_to": null,
+      "status": "in_force",
+      "date_note": "Before 22 September 2025 the premium carried 18% GST. The date the premium is paid decides the rate.",
+      "source": {
+        "name": "Department of Financial Services, Ministry of Finance: exemption of GST on individual life and health insurance",
+        "reference": "Decision of the 56th GST Council (3 September 2025), effective 22 September 2025; DFS insurance FAQ",
+        "url": "https://financialservices.gov.in/exemption-gst-all-individual-life-insurance-and-health-insurance-policies",
+        "also": "https://financialservices.gov.in/beta/sites/default/files/2025-10/Insurance-FAQs.pdf"
+      }
+    },
+    {
+      "id": "RENEW-LOAD",
+      "group": "renewal_loading",
+      "title": "Renewal premium is not raised because of your own claims or new illnesses",
+      "plain": "At renewal the premium can change for your age band or for the whole product, but not because you claimed or because you developed an illness after the policy began. A discount for a good claims record is allowed.",
+      "effective_from": null,
+      "effective_to": null,
+      "status": "reported",
+      "date_note": "Reported as part of the IRDAI health insurance regulations (loadings only at portfolio level). Check the current IRDAI text before relying on it in a dispute.",
+      "source": {
+        "name": "Business Standard: health insurers and claims-based loading",
+        "reference": "Loadings on renewal premium are at portfolio level, not based on an individual policy's claims",
+        "url": "https://www.business-standard.com/finance/personal-finance/health-insurance-companies-are-quietly-bringing-back-claims-based-loading-125121801142_1.html",
+        "also": "https://www.paybima.com/blog/industry-update/insurers-cannot-increase-your-premium-for-new-illnesses"
+      }
+    },
+    {
+      "id": "PED-DEF-48",
+      "group": "ped_definition",
+      "months": 48,
+      "title": "Pre-existing disease: an illness found or treated in the 48 months before the policy",
+      "plain": "Before 1 Apr 2024, a pre-existing disease was any condition diagnosed, or for which medical advice or treatment was received, within 48 months before the first policy with the insurer.",
+      "effective_from": null,
+      "effective_to": "2024-03-31",
+      "status": "reported",
+      "date_note": "Standard definition from the 2016 standardisation guidelines; replaced by 36 months from 1 Apr 2024.",
+      "source": {
+        "name": "IRDAI Guidelines on Standardization in Health Insurance, 2016 (standard definitions)",
+        "reference": "Definition of 'Pre-Existing Disease'",
+        "url": "https://www.ibai.org/storage/media/latest_update/guidelines-on-standardization-in-health-insurance-2016_17012024-114900.pdf"
+      }
+    },
+    {
+      "id": "PED-DEF-36",
+      "group": "ped_definition",
+      "months": 36,
+      "title": "Pre-existing disease: an illness found or treated in the 36 months before the policy",
+      "plain": "From 1 Apr 2024, a pre-existing disease is any condition diagnosed by a doctor, or for which medical advice or treatment was received, not more than 36 months before the policy starts. These must be declared and can carry a waiting period.",
+      "effective_from": "2024-04-01",
+      "effective_to": null,
+      "status": "reported",
+      "date_note": "Described on IRDAI's policyholder site; changed together with the 36-month waiting cap.",
+      "source": {
+        "name": "IRDAI policyholder site: Health insurance",
+        "reference": "Health department page, definition of pre-existing disease",
+        "url": "https://policyholder.gov.in/web/guest/health-dept",
+        "also": "https://www.businesstoday.in/amp/personal-finance/insurance/story/irdai-reduces-pre-existing-disease-waiting-period-from-4-to-3-years-here-is-what-existing-policyholders-should-know-425325-2024-04-12"
+      }
+    },
+    {
+      "id": "GROUP-MIGRATE",
+      "group": "group_migration",
+      "title": "Leaving a group policy: you can move to an individual policy with credit for your cover",
+      "plain": "A member who leaves an employer's or other group health policy can move to an individual or family policy of the same insurer, with credit for the time already covered, subject to the insurer's underwriting. Ask before the group cover ends.",
+      "effective_from": "2020-01-01",
+      "effective_to": null,
+      "status": "reported",
+      "date_note": "From IRDAI's 2020 guidelines on migration and portability, as summarised by legal publishers. Insurers set their own deadline to apply: get it in writing from HR or the insurer.",
+      "source": {
+        "name": "SCC Online: IRDAI guidelines on migration and portability of health insurance policies",
+        "reference": "IRDAI guidelines, Jan 2020",
+        "url": "https://www.scconline.com/post/2020/01/04/guidelines-on-migration-and-portability-of-health-insurance-policies-irdai"
+      }
+    },
+    {
+      "id": "REASONS-01",
+      "group": "claim_reasons",
+      "title": "Every rejection or deduction must give its reason and the policy condition behind it",
+      "plain": "When an insurer rejects a claim or pays only part of it, it must tell you why in writing and name the policy condition it relies on. IRDAI fined an insurer for settlement letters that did not.",
+      "effective_from": null,
+      "effective_to": null,
+      "status": "reported",
+      "date_note": "From IRDAI's penalty order on Star Health (Nov 2025), as reported; IRDAI's proposed standard deduction codes are not yet in force.",
+      "source": {
+        "name": "Moneylife: Star Health fined by IRDAI over claim rejections and arbitrary deductions",
+        "reference": "IRDAI order citing the Health Insurance Regulations",
+        "url": "https://www.moneylife.in/article/star-health-insurance-fined-2-crore-by-irdai-over-covid19-claim-rejections-arbitrary-deductions/82242.html",
+        "also": "https://www.outlookmoney.com/personal-finance/irdais-proposed-health-claim-codes-may-explain-deductions-but-not-change-cover"
+      }
+    },
+    {
+      "id": "RC-DEF",
+      "group": "reasonable_customary",
+      "title": "'Reasonable and customary' means the hospital's standard charges, in line with the area",
+      "plain": "IRDAI's standard definition: reasonable and customary charges are the standard charges of that hospital, consistent with the prevailing charges in the area for similar services and illness. An insurer that cuts fees as 'not reasonable' should show the comparison it used.",
+      "effective_from": null,
+      "effective_to": null,
+      "status": "reported",
+      "date_note": "Standard definition (2016). Insurers apply it differently, and Ombudsman decisions go both ways.",
+      "source": {
+        "name": "IRDAI Guidelines on Standardization in Health Insurance, 2016 (standard definitions)",
+        "reference": "Definition of 'Reasonable and Customary Charges'",
+        "url": "https://www.ibai.org/storage/media/latest_update/guidelines-on-standardization-in-health-insurance-2016_17012024-114900.pdf",
+        "also": "https://freefincal.com/the-hidden-cost-of-reasonable-customary-rc-clauses-in-health-insurance-claims/"
       }
     }
   ]

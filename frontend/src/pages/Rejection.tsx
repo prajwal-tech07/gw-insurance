@@ -1,6 +1,6 @@
 import { useState } from "react";
 import { api } from "../api";
-import { PrecedentSummary } from "../components/CaseList";
+import { CaseBrowser, PrecedentSummary } from "../components/CaseList";
 import { PolicyPicker } from "../components/PolicyPicker";
 import { Badge, Card, ConsentUpload, Disclaimer, ErrorBox, Field, Notice, RuleRefs, Spinner } from "../components/ui";
 import { inr, numOrNull } from "../format";
@@ -47,6 +47,10 @@ export function Rejection() {
   return (
     <div className="page">
       <h2>{t("title_rejection")}</h2>
+      <Notice tone="info">
+        Paid only in part? The <button type="button" className="link" onClick={() => setTab("audit")}>Settlement audit</button> checks
+        every deduction against your bill and policy, line by line. This page judges the reasons in a rejection or settlement letter.
+      </Notice>
       <Card title="1. The insurer's letter">
         <ConsentUpload accept=".pdf,.txt,.png,.jpg,.jpeg" label="Upload letter" busy={busy}
           onFile={(f) => wrap(async () => { const r = await api.readLetter(f); setLetter(r.text); })} />
@@ -100,6 +104,12 @@ export function Rejection() {
           <Notice tone="info">This is guidance to help you write a complaint, not legal advice. For large or complex claims, consider a lawyer or the consumer commission.</Notice>
         </>
       )}
+      <Card>
+        <details>
+          <summary>{t("title_cases")}: search or browse every ruling</summary>
+          <CaseBrowser />
+        </details>
+      </Card>
       <Disclaimer />
     </div>
   );

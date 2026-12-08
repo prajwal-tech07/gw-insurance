@@ -306,7 +306,7 @@ const sameSet = (a: string[], b: string[]) => a.length === b.length && a.every((
 
 interface Declared { member: string; name: string; since: string }
 
-function EndorseForm({ policy, initialSi, onSaved }: {
+export function EndorseForm({ policy, initialSi, onSaved }: {
   policy: SavedPolicy; initialSi: number | null; onSaved: (p: SavedPolicy, message: string) => void;
 }) {
   const { refreshPolicies } = useApp();
@@ -690,7 +690,7 @@ function ChangeView({ result }: { result: ChangeResult }) {
 
 const kindText = { issued: "Issued", endorsement: "Endorsement", saved: "As saved" } as const;
 
-function VersionsList({ policy }: { policy: SavedPolicy }) {
+export function VersionsList({ policy }: { policy: SavedPolicy }) {
   const [versions, setVersions] = useState<PolicyVersion[] | null>(null);
   const [error, setError] = useState<string | null>(null);
   useEffect(() => {
@@ -704,7 +704,7 @@ function VersionsList({ policy }: { policy: SavedPolicy }) {
         admission date, so a change cannot reach back to an earlier admission.
       </p>
       <ErrorBox error={error} />
-      {versions && versions.length === 0 && <Notice tone="info">No versions yet. Issue an endorsement, or buy a policy in Insurance plans.</Notice>}
+      {versions && versions.length === 0 && <Notice tone="info">No versions yet. Issue an endorsement, or buy a policy in Health plans.</Notice>}
       {versions && versions.length > 0 && (
         <table>
           <thead><tr><th>Version</th><th>In force from</th><th>Type</th><th className="num">Sum insured</th><th className="num">Premium</th><th>Members</th></tr></thead>
@@ -735,7 +735,7 @@ function VersionsList({ policy }: { policy: SavedPolicy }) {
 // ---------------------------------------------------------------- page
 
 export function PolicyRules() {
-  const { t, policies } = useApp();
+  const { t, policies, focus } = useApp();
   const [policy, setPolicy] = useState<SavedPolicy | null>(null);
   const [part, setPart] = useState<Part>("rulebook");
   const [book, setBook] = useState<Rulebook | null>(null);
@@ -744,8 +744,8 @@ export function PolicyRules() {
   const [error, setError] = useState<string | null>(null);
 
   useEffect(() => {
-    if (!policy && policies.length) setPolicy(policies[0]);
-  }, [policies, policy]);
+    if (!policy && policies.length) setPolicy(policies.find((p) => p.id === focus.healthId) ?? policies[0]);
+  }, [policies, policy, focus.healthId]);
 
   useEffect(() => {
     setBook(null); setError(null); setRaiseTo(null);
@@ -764,7 +764,7 @@ export function PolicyRules() {
           the policy is changed. Each rule here comes from your policy's terms or from a dated IRDAI regulation you can open.
         </p>
         <PolicyPicker value={policy} onChange={setPolicy} />
-        {policy && policy.terms.sum_insured <= 0 && <Notice tone="warn">This policy has no sum insured saved. Add it in My policies.</Notice>}
+        {policy && policy.terms.sum_insured <= 0 && <Notice tone="warn">This policy has no sum insured saved.</Notice>}
         <div className="row" role="tablist" aria-label="Policy rules sections">
           {PARTS.map((p) => (
             <button type="button" key={p.id} role="tab" aria-selected={part === p.id}

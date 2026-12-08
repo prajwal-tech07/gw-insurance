@@ -10,7 +10,7 @@ from app.engine.changes import copay_text, room_text
 from app.engine.cover import age_on, cover_layers
 from app.engine.dates import add_months, months_between
 from app.engine.renewal import grace_days
-from app.extraction.parsing import inr
+from app.money import inr
 from app.models import PolicyTerms, Rulebook, RulebookItem, RulebookSection
 from app.rules import rule_for
 

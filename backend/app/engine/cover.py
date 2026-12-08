@@ -12,7 +12,7 @@ from datetime import date
 from app.engine.dates import months_between
 from app.engine.text import matching_terms, significant_words
 from app.engine.waiting import check_waiting
-from app.extraction.parsing import inr
+from app.money import inr
 from app.models import Issue, Member, PolicyTerms
 from app.rules import rule_for
 

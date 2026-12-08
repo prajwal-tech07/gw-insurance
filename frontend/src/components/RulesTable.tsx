@@ -1,9 +1,6 @@
-import { useEffect, useState } from "react";
-import { api } from "../api";
 import { niceDate } from "../format";
 import { useApp } from "../state";
-import type { Checklist } from "../types";
-import { Badge, ErrorBox } from "./ui";
+import { Badge } from "./ui";
 
 /** Every IRDAI / Ombudsman rule the engine uses, with its dates, status and source. */
 export function RulesTable() {
@@ -11,8 +8,8 @@ export function RulesTable() {
   const ruleList = Object.values(rules).sort((a, b) => a.group.localeCompare(b.group) || (a.effective_from ?? "").localeCompare(b.effective_from ?? ""));
   return (
     <>
-      <p className="small muted">Each rule has the dates it applies. The engine uses the version in force on your claim date. "reported" means
-        the rule was checked in secondary sources only: confirm with the IRDAI text before relying on it in a dispute.</p>
+      <p className="small muted">Each rule has the dates it applies. The engine uses the version in force on the date that matters (the claim, the premium payment or the change). "reported" means
+        the rule was checked in secondary sources only: confirm with the official text before relying on it.</p>
       <table>
         <thead><tr><th>Rule</th><th>What it means for you</th><th>In force</th><th>Source</th></tr></thead>
         <tbody>
@@ -26,25 +23,6 @@ export function RulesTable() {
           ))}
         </tbody>
       </table>
-    </>
-  );
-}
-
-/** Documents to collect before admission, at discharge and after. */
-export function DocumentChecklist() {
-  const [checklist, setChecklist] = useState<Checklist | null>(null);
-  const [error, setError] = useState<string | null>(null);
-  useEffect(() => { api.checklist().then(setChecklist).catch((e) => setError((e as Error).message)); }, []);
-  if (error) return <ErrorBox error={error} />;
-  if (!checklist) return null;
-  return (
-    <>
-      <div className="three-col">
-        <div><h4>Before admission</h4><ul>{checklist.before.map((x) => <li key={x}>{x}</li>)}</ul></div>
-        <div><h4>At discharge</h4><ul>{checklist.discharge.map((x) => <li key={x}>{x}</li>)}</ul></div>
-        <div><h4>After discharge</h4><ul>{checklist.after.map((x) => <li key={x}>{x}</li>)}</ul></div>
-      </div>
-      <p className="small muted">{checklist.note}</p>
     </>
   );
 }

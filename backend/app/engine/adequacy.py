@@ -12,7 +12,7 @@ import math
 from datetime import date
 
 from app.engine.calculator import calculate_claim, per_day_limit
-from app.extraction.parsing import inr
+from app.money import inr
 from app.models import (AdequacyCheck, AdequacyInput, AdequacyResult, BillCategory, BillItem, ClaimInput, Note)
 from app.rules import rule_for
 

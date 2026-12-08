@@ -1,110 +1,84 @@
-"""ClaimSaathi API. Run from the backend folder:  python -m uvicorn app.main:app --reload"""
+"""ClaimSaathi API. Run from the backend folder:  python -m uvicorn app.main:app --reload
 
-import json
+A fictional insurer, Saathi Insurance: ten policies (home, renters, car, two-wheeler, term life, personal accident,
+travel and three health plans), how each is priced, and how each changes when the customer's life changes.
+"""
+
 import logging
 from datetime import date
 
-from fastapi import FastAPI, File, Form, HTTPException, Request, UploadFile
+from fastapi import FastAPI, HTTPException, Request
 from fastapi.middleware.cors import CORSMiddleware
-from fastapi.responses import JSONResponse, Response
+from fastapi.responses import JSONResponse
 from fastapi.staticfiles import StaticFiles
 
-from app import config, db, samples
+from app import config, db
 from app.alerts import build_alerts
-from app.analyzer.rejection import analyze
-from app.analyzer.settlement import audit_settlement, parse_settlement
-from app.complaints.drafter import draft
-from app.complaints.tracker import timeline
-from app.engine.bill_checks import overcharges
-from app.engine.calculator import calculate_claim
 from app.engine.adequacy import check_adequacy
 from app.engine.changes import simulate_change
 from app.engine.continuity import plan_continuity
+from app.engine.customers import build_book, first_day, sample_policy, with_example
 from app.engine.disclosure import check_disclosure
+from app.engine.eligibility import check_eligibility
 from app.engine.endorse import endorse
 from app.engine.journey import build_journey
 from app.engine.premium import issue_policy, quote
-from app.engine.classifier import classify_items
-from app.engine.eligibility import check_eligibility
-from app.engine.estimator import estimate
-from app.engine.optimizer import optimize
-from app.engine.post_hosp import track
-from app.engine.renewal import renewal_events, renewal_status
 from app.engine.rulebook import build_rulebook
-from app.engine.waiting import check_waiting
-from app.extraction.benefits import catalogue
-from app.extraction.bills import BillLines, parse_bill_file, parse_bill_text
-from app.extraction.documents import file_text, ocr_available
-from app.extraction.parsing import inr
-from app.extraction.service import extract_policy
-from app.ics import calendar
+from app.engine.stories import home_renovation_story
+from app.engine.updates import NotApproved, apply_update, assess, issue, renew_policy
+from app.engine.updates import quote as product_quote
 from app.models import (
-    ContinuityInput,
-    ContinuityResult,
-    DisclosureInput,
-    DisclosureResult,
-    ParsedSettlement,
-    SettlementAudit,
-    SettlementAuditInput,
     AdequacyInput,
     AdequacyResult,
+    Alert,
+    Book,
     BuyInput,
+    BuyProductInput,
     BuyResult,
+    ChangeInput,
+    ChangeResult,
+    ContinuityInput,
+    ContinuityResult,
+    CustomerPolicy,
+    CustomerVersion,
+    DisclosureInput,
+    DisclosureResult,
     EligibilityFacts,
+    EligibilityInput,
+    EligibilityResult,
     EndorseInput,
     EndorsementRequest,
     EndorsementResult,
     EndorseSaved,
+    IssuedPolicy,
     Journey,
     Plan,
+    PolicyTerms,
     PolicyVersion,
+    Pricing,
+    Product,
+    ProductQuoteInput,
     Quote,
     QuoteInput,
-    Alert,
-    ChangeInput,
-    ChangeResult,
-    EligibilityInput,
-    EligibilityResult,
-    PolicyTerms,
+    RenewalResult,
+    RenewInput,
     Rulebook,
-    AnalysisResult,
-    BenefitInfo,
-    AnalyzeInput,
-    CalculateInput,
-    Case,
-    ClaimResult,
-    ClassifiedItem,
-    ClassifyInput,
-    Complaint,
-    ComplaintData,
-    DraftInput,
-    DraftResult,
-    EstimateInput,
-    EstimateResult,
-    ExtractionResult,
-    LetterText,
-    OptimizeInput,
-    OptimizeResult,
-    ParsedBill,
-    PostHospData,
-    PostHospTracker,
-    PrecedentSearchResult,
-    RenewalInput,
-    RenewalStatus,
+    SampleInput,
     SavedPolicy,
     SavePolicyInput,
-    TextInput,
-    WaitingInput,
-    WaitingStatus,
+    Story,
+    UpdateApplied,
+    UpdateAssessment,
+    UpdateRequest,
 )
-from app.precedents.store import all_cases, search
+from app.products.catalogue import PREFIX, all_products, get_product, health_product
 from app.rules import Rule, all_rules
 
 logging.basicConfig(level=logging.INFO)
 
-app = FastAPI(title="ClaimSaathi", version="1.1.0",
-              description="Health insurance for Indian families: how policies are defined, priced and changed, whether a "
-                          "claim is payable, and help checking and challenging what the insurer paid.")
+app = FastAPI(title="ClaimSaathi", version="2.0.0",
+              description="A fictional insurer's policies and how each one changes when the customer's life changes: "
+                          "the impact on cover, the changes required, the premium adjustment and the endorsement.")
 app.add_middleware(CORSMiddleware, allow_origins=["http://localhost:5173", "http://127.0.0.1:5173"],
                    allow_methods=["*"], allow_headers=["*"])
 
@@ -114,21 +88,21 @@ async def value_error(_: Request, exc: ValueError) -> JSONResponse:
     return JSONResponse(status_code=400, content={"detail": str(exc)})
 
 
-async def _read(upload: UploadFile) -> bytes:
-    data = await upload.read()
-    if len(data) > config.MAX_UPLOAD_BYTES:
-        raise HTTPException(413, "File is larger than 20 MB.")
-    if not data:
-        raise HTTPException(400, "The file is empty.")
-    return data
+@app.exception_handler(LookupError)
+async def not_found(_: Request, exc: LookupError) -> JSONResponse:
+    return JSONResponse(status_code=404, content={"detail": str(exc.args[0]) if exc.args else "Not found."})
+
+
+@app.exception_handler(NotApproved)
+async def not_approved(_: Request, exc: NotApproved) -> JSONResponse:
+    return JSONResponse(status_code=409, content={"detail": str(exc)})
 
 
 # ---------------------------------------------------------------- info
 
 @app.get("/api/health")
 def health() -> dict:
-    return {"status": "ok", "ai_enabled": config.llm_enabled(), "ai_model": config.claude_model(),
-            "ocr_available": ocr_available()}
+    return {"status": "ok", "version": app.version}
 
 
 @app.get("/api/rules", response_model=list[Rule])
@@ -136,64 +110,148 @@ def rules() -> list[Rule]:
     return all_rules()
 
 
-@app.get("/api/irdai-lists")
-def irdai_lists() -> dict:
-    return json.loads((config.DATA_DIR / "irdai_lists.json").read_text(encoding="utf-8"))
-
-
-@app.get("/api/checklist")
-def checklist() -> dict:
-    return json.loads((config.DATA_DIR / "checklist.json").read_text(encoding="utf-8"))
-
-
-@app.get("/api/samples/policy.pdf")
-def sample_policy() -> Response:
-    return Response(samples.demo_policy_pdf(), media_type="application/pdf",
-                    headers={"Content-Disposition": 'attachment; filename="sample-policy.pdf"'})
-
-
-SAMPLE_TEXTS = {"bill": samples.SAMPLE_BILL, "partial-letter": samples.SAMPLE_PARTIAL_LETTER,
-                "rejection-letter": samples.SAMPLE_REJECTION_LETTER,
-                "settlement": samples.SAMPLE_SETTLEMENT}
-
-
-@app.get("/api/samples/policy-terms", response_model=PolicyTerms)
-def sample_policy_terms() -> PolicyTerms:
-    return samples.sample_terms()
-
-
-@app.get("/api/samples/{name}", response_model=TextInput)
-def sample_text(name: str) -> TextInput:
-    if name not in SAMPLE_TEXTS:
-        raise HTTPException(404, "Unknown sample.")
-    return TextInput(text=SAMPLE_TEXTS[name])
-
-
-@app.get("/api/benefits", response_model=list[BenefitInfo])
-def benefits() -> list[BenefitInfo]:
-    return catalogue()
-
-
 @app.get("/api/alerts", response_model=list[Alert])
 def alerts() -> list[Alert]:
-    return build_alerts(db.list_policies(), db.list_complaints(), db.list_post_hosp())
+    return build_alerts(db.list_policies(), db.list_customer_policies())
 
 
-def _ics(text: str, filename: str) -> Response:
-    return Response(text, media_type="text/calendar; charset=utf-8",
-                    headers={"Content-Disposition": f'attachment; filename="{filename}"'})
+# ---------------------------------------------------------------- the insurer's products
+
+@app.get("/api/products", response_model=list[Product])
+def list_products() -> list[Product]:
+    """All ten policies: seven priced by the product engine, three health plans priced by the health plan engine."""
+    today = date.today()
+    return [with_example(p, today) for p in all_products(db.list_plans())]
 
 
-# ---------------------------------------------------------------- policies
+@app.get("/api/products/{product_id}", response_model=Product)
+def get_one_product(product_id: str) -> Product:
+    if product_id.startswith("health-"):
+        return health_product(_plan(product_id.removeprefix("health-")))
+    return with_example(get_product(product_id), date.today())
 
-@app.post("/api/policies/extract", response_model=ExtractionResult)
-async def extract(file: UploadFile = File(...), use_ai: bool = Form(True)) -> ExtractionResult:
-    """Read a policy PDF. The file is processed in memory and not stored."""
-    pages, warnings = file_text(file.filename or "", await _read(file))
-    result = extract_policy(pages, use_ai=use_ai)
-    result.warnings = warnings + result.warnings
-    return result
 
+def _no_backdating(start: date) -> None:
+    if start < date.today():
+        raise ValueError("Cover cannot start in the past: choose today or a later date.")
+
+
+@app.post("/api/products/{product_id}/quote", response_model=Pricing)
+def product_quote_endpoint(product_id: str, body: ProductQuoteInput) -> Pricing:
+    """The premium step by step, the cover it buys and the underwriting decision. Nothing is saved."""
+    _no_backdating(body.start)
+    return product_quote(get_product(product_id), body)
+
+
+@app.post("/api/products/{product_id}/buy", response_model=IssuedPolicy)
+def buy_product(product_id: str, body: BuyProductInput) -> IssuedPolicy:
+    """Issue a policy: saved as version 1, with its schedule. Refused (409) if an underwriter must decide first."""
+    product = get_product(product_id)
+    _no_backdating(body.start)
+    pricing = product_quote(product, body)  # checked before a number is taken
+    policy_id, number = db.reserve_customer_policy(PREFIX[product.id], pricing.period_start.year)
+    try:
+        policy, version, pricing = issue(product, body, number, date.today())
+        saved = db.save_customer_policy(policy.model_copy(update={"id": policy_id}), [version], 0)
+    except Exception:
+        db.delete_customer_policy(policy_id)
+        raise
+    return IssuedPolicy(policy=saved, pricing=pricing, document=version.document)
+
+
+# ---------------------------------------------------------------- customers' policies and their updates
+
+def _customer(policy_id: int) -> CustomerPolicy:
+    policy = db.get_customer_policy(policy_id)
+    if policy is None:
+        raise HTTPException(404, "Policy not found.")
+    return policy
+
+
+def _last_effective(policy_id: int) -> date | None:
+    versions = db.list_customer_versions(policy_id)
+    return versions[-1].effective_from if versions else None
+
+
+@app.get("/api/customer-policies", response_model=list[CustomerPolicy])
+def list_customer_policies() -> list[CustomerPolicy]:
+    return db.list_customer_policies()
+
+
+@app.post("/api/customer-policies/sample", response_model=CustomerPolicy)
+def create_sample(body: SampleInput) -> CustomerPolicy:
+    """A sample customer with a few years of history: issued years ago and renewed every year by the engines."""
+    product = get_product(body.product_id)
+    today = date.today()
+    policy_id, number = db.reserve_customer_policy(PREFIX[product.id], first_day(product.id, today).year)
+    try:
+        policy, versions = sample_policy(product.id, number, today)
+        return db.save_customer_policy(policy.model_copy(update={"id": policy_id}), versions, 0)
+    except Exception:
+        db.delete_customer_policy(policy_id)
+        raise
+
+
+@app.get("/api/customer-policies/{policy_id}", response_model=CustomerPolicy)
+def get_customer_policy(policy_id: int) -> CustomerPolicy:
+    return _customer(policy_id)
+
+
+@app.delete("/api/customer-policies/{policy_id}")
+def delete_customer_policy(policy_id: int) -> dict:
+    if not db.delete_customer_policy(policy_id):
+        raise HTTPException(404, "Policy not found.")
+    return {"deleted": policy_id}
+
+
+@app.get("/api/customer-policies/{policy_id}/versions", response_model=list[CustomerVersion])
+def customer_versions(policy_id: int) -> list[CustomerVersion]:
+    _customer(policy_id)
+    return db.list_customer_versions(policy_id)
+
+
+@app.post("/api/customer-policies/{policy_id}/assess", response_model=UpdateAssessment)
+def assess_update(policy_id: int, body: UpdateRequest) -> UpdateAssessment:
+    """What a change in the customer's life does to the policy: impacts, required and recommended changes, the
+    premium before and after, what is payable now, and an example claim with and without the update."""
+    return assess(_customer(policy_id), body, _last_effective(policy_id))
+
+
+@app.post("/api/customer-policies/{policy_id}/apply", response_model=UpdateApplied)
+def apply_policy_update(policy_id: int, body: UpdateRequest) -> UpdateApplied:
+    """Approve the change and issue the endorsement as a new version (409 if an underwriter must decide)."""
+    policy = _customer(policy_id)
+    new, version, assessment = apply_update(policy, body, _last_effective(policy_id))
+    saved = db.save_customer_policy(new, [version], policy.version)
+    return UpdateApplied(policy=saved, assessment=assessment, endorsement_number=version.number,
+                         document=version.document)
+
+
+@app.post("/api/customer-policies/{policy_id}/renew", response_model=RenewalResult)
+def renew_customer_policy(policy_id: int, body: RenewInput) -> RenewalResult:
+    """Renew for the next year (from 60 days before the end), or preview the renewal at any time."""
+    policy = _customer(policy_id)
+    new, version, result = renew_policy(policy, body.claimed, date.today(), body.preview)
+    if version is None:
+        return result
+    saved = db.save_customer_policy(new, [version], policy.version)
+    return result.model_copy(update={"policy": saved})
+
+
+@app.get("/api/book", response_model=Book)
+def book() -> Book:
+    """The insurer's view: policies in force and premium by product, and the latest issues, changes and renewals."""
+    plans = {p.id: p.name for p in db.list_plans()}
+    return build_book(db.list_customer_policies(), db.all_customer_versions(), db.list_policies(), plans)
+
+
+@app.get("/api/stories/home-renovation", response_model=Story)
+def home_renovation() -> Story:
+    """Five years of a home policy, then a renovation: worked out live by the engines."""
+    return home_renovation_story(date.today())
+
+
+# ---------------------------------------------------------------- health policies
 
 @app.get("/api/policies", response_model=list[SavedPolicy])
 def list_policies() -> list[SavedPolicy]:
@@ -207,10 +265,7 @@ def save_policy(body: SavePolicyInput) -> SavedPolicy:
 
 @app.get("/api/policies/{policy_id}", response_model=SavedPolicy)
 def get_policy(policy_id: int) -> SavedPolicy:
-    policy = db.get_policy(policy_id)
-    if not policy:
-        raise HTTPException(404, "Policy not found.")
-    return policy
+    return _saved(policy_id)
 
 
 @app.put("/api/policies/{policy_id}", response_model=SavedPolicy)
@@ -227,64 +282,6 @@ def delete_policy(policy_id: int) -> dict:
         raise HTTPException(404, "Policy not found.")
     return {"deleted": policy_id}
 
-
-@app.post("/api/renewal", response_model=RenewalStatus)
-def renewal(body: RenewalInput) -> RenewalStatus:
-    return renewal_status(body)
-
-
-@app.get("/api/policies/{policy_id}/renewal.ics")
-def renewal_calendar(policy_id: int) -> Response:
-    policy = db.get_policy(policy_id)
-    if not policy:
-        raise HTTPException(404, "Policy not found.")
-    events = renewal_events(policy.id, policy.name, policy.terms, date.today())
-    if not events:
-        raise ValueError("No upcoming renewal dates. Add the policy end date, or renew the policy first.")
-    return _ics(calendar(events), f"renewal-reminders-{policy.id}.ics")
-
-
-@app.post("/api/waiting-periods", response_model=list[WaitingStatus])
-def waiting_periods(body: WaitingInput) -> list[WaitingStatus]:
-    return check_waiting(body.terms, body.admission_date, body.diagnosis, body.is_accident, body.is_pre_existing)
-
-
-# ---------------------------------------------------------------- bills and claims
-
-def _parsed(lines: BillLines) -> ParsedBill:
-    classified = classify_items(lines.items)
-    warnings = list(lines.warnings)
-    if not lines.items:
-        warnings.append("No bill lines with amounts were found. Type the lines in instead.")
-    if lines.discount > 0:
-        warnings.append(f"The bill shows a discount of {inr(lines.discount)}. It is not counted as a bill line; "
-                        "it is taken off the bill as the hospital discount before the payout is worked out.")
-    return ParsedBill(items=classified, total=round(sum(i.amount for i in classified), 2), discount=lines.discount,
-                      skipped=lines.skipped, warnings=warnings, overcharges=overcharges(lines.items))
-
-
-@app.post("/api/bills/parse", response_model=ParsedBill)
-async def parse_bill(file: UploadFile = File(...)) -> ParsedBill:
-    """Read a bill or estimate (PDF, CSV, text or photo). Processed in memory, not stored."""
-    return _parsed(parse_bill_file(file.filename or "", await _read(file)))
-
-
-@app.post("/api/bills/parse-text", response_model=ParsedBill)
-def parse_bill_from_text(body: TextInput) -> ParsedBill:
-    return _parsed(parse_bill_text(body.text))
-
-
-@app.post("/api/bills/classify", response_model=list[ClassifiedItem])
-def classify(body: ClassifyInput) -> list[ClassifiedItem]:
-    return classify_items(body.items)
-
-
-@app.post("/api/claims/calculate", response_model=ClaimResult)
-def calculate(body: CalculateInput) -> ClaimResult:
-    return calculate_claim(body.terms, body.claim)
-
-
-# ---------------------------------------------------------------- policy rules, eligibility, changes
 
 @app.post("/api/policy/rulebook", response_model=Rulebook)
 def policy_rulebook(terms: PolicyTerms) -> Rulebook:
@@ -320,7 +317,7 @@ def policy_endorse(body: EndorseInput) -> EndorsementResult:
     return endorse(body.terms, body.request, _plan_for(body.terms))
 
 
-# ---------------------------------------------------------------- insurer plans
+# ---------------------------------------------------------------- health plans
 
 def _plan(plan_id: str) -> Plan:
     plan = db.get_plan(plan_id)
@@ -389,9 +386,9 @@ def plan_journey(plan_id: str) -> Journey:
     return build_journey(_plan(plan_id))
 
 
-# ---------------------------------------------------------------- policy versions and endorsements
+# ---------------------------------------------------------------- health policy versions and endorsements
 
-def _saved(policy_id: int):
+def _saved(policy_id: int) -> SavedPolicy:
     policy = db.get_policy(policy_id)
     if policy is None:
         raise HTTPException(404, "Policy not found.")
@@ -440,68 +437,7 @@ def policy_eligibility_saved(policy_id: int, body: EligibilityFacts) -> Eligibil
     return result
 
 
-@app.post("/api/estimate", response_model=EstimateResult)
-def estimate_endpoint(body: EstimateInput) -> EstimateResult:
-    return estimate(body)
-
-
-@app.post("/api/optimize", response_model=OptimizeResult)
-def optimize_endpoint(body: OptimizeInput) -> OptimizeResult:
-    return optimize(body)
-
-
-@app.get("/api/post-hosp", response_model=list[PostHospTracker])
-def list_post_hosp() -> list[PostHospTracker]:
-    return [track(tid, data) for tid, data in db.list_post_hosp()]
-
-
-@app.post("/api/post-hosp", response_model=PostHospTracker)
-def create_post_hosp(body: PostHospData) -> PostHospTracker:
-    return track(db.create_post_hosp(body), body)
-
-
-@app.put("/api/post-hosp/{tracker_id}", response_model=PostHospTracker)
-def update_post_hosp(tracker_id: int, body: PostHospData) -> PostHospTracker:
-    if not db.update_post_hosp(tracker_id, body):
-        raise HTTPException(404, "Tracker not found.")
-    return track(tracker_id, body)
-
-
-@app.delete("/api/post-hosp/{tracker_id}")
-def delete_post_hosp(tracker_id: int) -> dict:
-    if not db.delete_post_hosp(tracker_id):
-        raise HTTPException(404, "Tracker not found.")
-    return {"deleted": tracker_id}
-
-
-# ---------------------------------------------------------------- rejections and complaints
-
-@app.post("/api/rejections/read-letter", response_model=LetterText)
-async def read_letter(file: UploadFile = File(...)) -> LetterText:
-    pages, warnings = file_text(file.filename or "", await _read(file))
-    return LetterText(text="\n".join(pages).strip(), warnings=warnings)
-
-
-@app.post("/api/rejections/analyze", response_model=AnalysisResult)
-def analyze_endpoint(body: AnalyzeInput) -> AnalysisResult:
-    return analyze(body)
-
-
-# ---------------------------------------------------------------- settlement audit
-
-@app.post("/api/settlement/parse", response_model=ParsedSettlement)
-def settlement_parse(body: TextInput) -> ParsedSettlement:
-    """Claimed amount, amount paid and deduction lines from a settlement letter's text."""
-    return parse_settlement(body.text)
-
-
-@app.post("/api/settlement/audit", response_model=SettlementAudit)
-def settlement_audit(body: SettlementAuditInput) -> SettlementAudit:
-    """Check every deduction against the bill, the policy and IRDAI's rules."""
-    return audit_settlement(body)
-
-
-# ---------------------------------------------------------------- disclosure and cover continuity
+# ---------------------------------------------------------------- health: disclosure and cover continuity
 
 @app.post("/api/disclosure", response_model=DisclosureResult)
 def disclosure(body: DisclosureInput) -> DisclosureResult:
@@ -515,47 +451,6 @@ def continuity(body: ContinuityInput) -> ContinuityResult:
     if body.cover_since and body.cover_since > body.cover_ends:
         raise ValueError("The cover start date is after its end date.")
     return plan_continuity(body, _plan(body.plan_id))
-
-
-@app.post("/api/complaints/draft", response_model=DraftResult)
-def draft_endpoint(body: DraftInput) -> DraftResult:
-    return draft(body)
-
-
-@app.get("/api/complaints", response_model=list[Complaint])
-def list_complaints() -> list[Complaint]:
-    return [timeline(cid, data) for cid, data in db.list_complaints()]
-
-
-@app.post("/api/complaints", response_model=Complaint)
-def create_complaint(body: ComplaintData) -> Complaint:
-    return timeline(db.create_complaint(body), body)
-
-
-@app.put("/api/complaints/{complaint_id}", response_model=Complaint)
-def update_complaint(complaint_id: int, body: ComplaintData) -> Complaint:
-    if not db.update_complaint(complaint_id, body):
-        raise HTTPException(404, "Complaint not found.")
-    return timeline(complaint_id, body)
-
-
-@app.delete("/api/complaints/{complaint_id}")
-def delete_complaint(complaint_id: int) -> dict:
-    if not db.delete_complaint(complaint_id):
-        raise HTTPException(404, "Complaint not found.")
-    return {"deleted": complaint_id}
-
-
-# ---------------------------------------------------------------- precedents
-
-@app.get("/api/precedents/all", response_model=list[Case])
-def precedents_all() -> list[Case]:
-    return all_cases()
-
-
-@app.get("/api/precedents", response_model=PrecedentSearchResult)
-def precedents(q: str = "", reason: str = "") -> PrecedentSearchResult:
-    return search(q, [r for r in reason.split(",") if r])
 
 
 # ---------------------------------------------------------------- frontend (after `npm run build`)

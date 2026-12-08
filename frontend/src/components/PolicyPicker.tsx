@@ -9,8 +9,8 @@ export function PolicyPicker({ value, onChange, label = "Policy" }: {
   if (!policies.length) {
     return (
       <Notice tone="warn">
-        No saved policy yet.{" "}
-        <button type="button" className="link" onClick={() => setTab("policies")}>Add your policy first</button>.
+        No health policy yet.{" "}
+        <button type="button" className="link" onClick={() => setTab("plans")}>Buy a health plan first</button>.
       </Notice>
     );
   }

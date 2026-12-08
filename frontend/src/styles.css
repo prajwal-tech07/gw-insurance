@@ -188,3 +188,9 @@ ol.checklist { padding-left: 20px; margin: 4px 0; display: grid; gap: 4px; }
   body { background: #fff; color: #000; }
   .card { border: none; box-shadow: none; }
 }
+.feature.feature-active { border-color: var(--primary); background: var(--primary-soft); box-shadow: 0 0 0 1px var(--primary); }
+.change-list { display: grid; grid-template-columns: repeat(auto-fill, minmax(240px, 1fr)); gap: 8px; margin: 8px 0 12px; }
+.change-list .feature { padding: 10px 12px; }
+.addon-list { display: grid; grid-template-columns: repeat(auto-fill, minmax(280px, 1fr)); gap: 8px 16px; margin: 8px 0; }
+.stat-value.small-value { font-size: 1.05rem; font-weight: 600; }
+.picker { max-width: 640px; margin: 8px 0; }

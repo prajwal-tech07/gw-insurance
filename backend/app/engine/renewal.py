@@ -1,4 +1,4 @@
-"""Renewal guard: when to renew, what a lapse would cost, and benefits to use before renewal.
+"""Renewal guard for health policies: when to renew and what a lapse would cost.
 
 A health policy renewed on time (or within the grace period) keeps every credit:
 waiting periods served, moratorium months and bonus. A lapse can restart them all.
@@ -8,8 +8,6 @@ from datetime import date, timedelta
 
 from app.engine.calculator import rupees
 from app.engine.dates import add_months, months_between
-from app.extraction.benefits import BY_KEY
-from app.ics import Event, uid_part
 from app.models import Note, PolicyTerms, PremiumMode, RenewalInput, RenewalStatus
 from app.rules import rule_for
 
@@ -55,19 +53,6 @@ def credits_at_stake(terms: PolicyTerms, today: date) -> list[str]:
     return out
 
 
-def unused_benefits(terms: PolicyTerms) -> list[str]:
-    """Yearly benefits not used in the current policy year (they usually do not carry over)."""
-    out = []
-    for b in terms.benefits:
-        info = BY_KEY.get(b.key)
-        if not info or not info.resets_yearly or b.status != "covered":
-            continue
-        used_this_year = b.last_used is not None and (terms.period_start is None or b.last_used >= terms.period_start)
-        if not used_this_year:
-            out.append(info.name + (f" ({b.limit})" if b.limit else ""))
-    return out
-
-
 def premium_check(inp: RenewalInput) -> Note | None:
     old, new = inp.current_premium, inp.renewal_premium
     if not old or new is None:
@@ -94,14 +79,13 @@ def renewal_status(inp: RenewalInput, today: date | None = None) -> RenewalStatu
     terms = inp.terms
     end = terms.period_end
     at_stake = credits_at_stake(terms, min(today, end) if end else today)  # credits stop growing once it ends
-    unused = unused_benefits(terms)
     check = premium_check(inp)
     grace = rule_for("health_grace", today)
     grace_ids = [grace.id] if grace else []
 
     if end is None:
         return RenewalStatus(status="unknown", headline="Add the policy end date ('Current period to') to get renewal reminders.",
-                             at_stake=at_stake, notes=[], unused_benefits=unused, premium_check=check)
+                             at_stake=at_stake, notes=[], premium_check=check)
 
     days = grace_days(terms.premium_mode)
     grace_until = end + timedelta(days=days)
@@ -147,27 +131,4 @@ def renewal_status(inp: RenewalInput, today: date | None = None) -> RenewalStatu
             "could be lost. Ask the insurer in writing whether it can still be renewed, and keep the reply.")))
 
     return RenewalStatus(status=status, renew_by=end, grace_until=grace_until, days_left=days_left, headline=headline,
-                         at_stake=at_stake, notes=notes, unused_benefits=unused if status != "lapsed" else [],
-                         premium_check=check)
-
-
-def renewal_events(policy_id: int, name: str, terms: PolicyTerms, today: date | None = None) -> list[Event]:
-    """Calendar reminders before the renewal date and before the grace period ends."""
-    today = today or date.today()
-    end = terms.period_end
-    if end is None:
-        return []
-    grace_until = end + timedelta(days=grace_days(terms.premium_mode))
-    unused = unused_benefits(terms)
-    extra = (" Use before renewal: " + "; ".join(unused) + ".") if unused else ""
-    base = f"policy-{policy_id}-{uid_part(name)}"
-    keep = " Renew on time to keep your waiting-period credits and bonus."
-    plan = [
-        (end - timedelta(days=30), "renew-30", f"Renew {name} in 30 days", f"{name} ends on {_fmt(end)}.{keep}{extra}"),
-        (end - timedelta(days=7), "renew-7", f"Renew {name} this week", f"{name} ends on {_fmt(end)}.{keep}{extra}"),
-        (end, "renew-0", f"Renew {name} today", f"{name} ends today.{keep}"),
-        (grace_until - timedelta(days=3), "grace", f"Last days of the grace period: {name}",
-         f"The grace period for {name} ends on {_fmt(grace_until)}. After that the policy may lapse."),
-    ]
-    return [Event(uid=f"{base}-{tag}-{day:%Y%m%d}", day=day, summary=summary, description=desc)
-            for day, tag, summary, desc in plan if day >= today]
+                         at_stake=at_stake, notes=notes, premium_check=check)

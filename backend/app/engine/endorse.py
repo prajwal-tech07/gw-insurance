@@ -16,7 +16,7 @@ from app.engine.changes import VIA_LABEL, simulate_change
 from app.engine.cover import age_on
 from app.engine.dates import add_months
 from app.engine.premium import match_rule, quote
-from app.extraction.parsing import inr
+from app.money import inr
 from app.models import (ChangeInput, EndorsementRequest, EndorsementResult, Member, Plan, PolicyTerms, PremiumChange,
                         QuoteInput, TermChange, UnderwritingDecision)
 from app.rules import rule_for

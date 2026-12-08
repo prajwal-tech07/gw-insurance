@@ -517,6 +517,70 @@
         "url": "https://www.ibai.org/storage/media/latest_update/guidelines-on-standardization-in-health-insurance-2016_17012024-114900.pdf",
         "also": "https://freefincal.com/the-hidden-cost-of-reasonable-customary-rc-clauses-in-health-insurance-claims/"
       }
+    },
+    {
+      "id": "GST-LIFE",
+      "group": "life_gst",
+      "title": "No GST on individual life insurance premiums",
+      "plain": "Premiums for individual life policies, including term plans, are exempt from GST for premiums paid on or after 22 September 2025. Group policies still carry 18% GST.",
+      "effective_from": "2025-09-22",
+      "effective_to": null,
+      "status": "in_force",
+      "date_note": "Before 22 September 2025 a term plan's premium carried 18% GST. The date the premium is paid decides the rate.",
+      "source": {
+        "name": "Department of Financial Services, Ministry of Finance: exemption of GST on individual life and health insurance",
+        "reference": "Decision of the 56th GST Council (3 September 2025), effective 22 September 2025; DFS insurance FAQ",
+        "url": "https://financialservices.gov.in/exemption-gst-all-individual-life-insurance-and-health-insurance-policies",
+        "also": "https://financialservices.gov.in/beta/sites/default/files/2025-10/Insurance-FAQs.pdf"
+      }
+    },
+    {
+      "id": "MOTOR-NCB",
+      "group": "motor_ncb",
+      "title": "Motor no-claim bonus: 20% to 50% off own damage",
+      "plain": "Each claim-free year raises the discount on the own-damage premium: 20% after one year, then 25%, 35%, 45% and 50% after five or more. A claim in the year takes it back to 0. The bonus belongs to the owner, not the vehicle, so it moves to the next car; it never reduces the third-party premium.",
+      "effective_from": null,
+      "effective_to": null,
+      "status": "reported",
+      "date_note": "Slabs from the former India Motor Tariff, still used by insurers; checked against insurers' own pages, not the tariff text.",
+      "source": {
+        "name": "No claim bonus in car insurance (insurer and broker explainers)",
+        "reference": "India Motor Tariff, General Regulation 27 (as described by insurers)",
+        "url": "https://www.tataaig.com/motor-insurance/car-insurance/no-claim-bonus-in-car-insurance",
+        "also": "https://www.policybazaar.com/motor-insurance/car-insurance/articles/how-to-calculate-no-claim-bonus"
+      }
+    },
+    {
+      "id": "MOTOR-IDV",
+      "group": "motor_idv",
+      "title": "Insured declared value: showroom price less depreciation for age",
+      "plain": "The most an own-damage claim pays for a total loss or theft is the IDV: the ex-showroom price less depreciation of 5% (up to 6 months old), 15% (up to 1 year), 20% (up to 2 years), 30% (up to 3), 40% (up to 4) and 50% (up to 5). Past 5 years the IDV is agreed between insurer and owner. Accessories and kits fitted later are added only if declared.",
+      "effective_from": null,
+      "effective_to": null,
+      "status": "reported",
+      "date_note": "The 5%, 15% and 20% steps were confirmed in two sources; the 30%, 40% and 50% steps in one. This insurer agrees 5% a year more after 5 years, up to 80%.",
+      "source": {
+        "name": "How the insured declared value is calculated (insurer and bank explainers)",
+        "reference": "India Motor Tariff depreciation schedule for IDV, as published by insurers",
+        "url": "https://www.bankbazaar.com/insurance/motor-insurance-guide/how-is-car-insurance-Insureds-declared-value-calculated.html",
+        "also": "https://royalsundaram.in/assets/IDV_scale_of_depreciation_policy.pdf"
+      }
+    },
+    {
+      "id": "MOTOR-TP",
+      "group": "motor_tp",
+      "title": "Third-party premium is fixed by the government",
+      "plain": "Every insurer charges the same third-party premium, set by engine size (or motor power for electric vehicles). From 1 June 2022: cars up to 1,000 cc Rs 2,094, up to 1,500 cc Rs 3,416, above Rs 7,897; two-wheelers up to 75 cc Rs 538, up to 150 cc Rs 714, up to 350 cc Rs 1,366, above Rs 2,804. These are the rates this app uses; a later notification replaces them.",
+      "effective_from": "2022-06-01",
+      "effective_to": null,
+      "status": "reported",
+      "date_note": "Notified by the Ministry of Road Transport and Highways in consultation with IRDAI. A 2023 draft proposed keeping the car rates; check the rate notified for the current year.",
+      "source": {
+        "name": "Motor Vehicles (Third Party Insurance Base Premium and Liability) Rules, 2022",
+        "reference": "MoRTH notification GSR 394(E) dated 25 May 2022, in force from 1 June 2022",
+        "url": "https://www.businesstoday.in/personal-finance/insurance/story/govt-notifies-increase-in-motor-third-party-insurance-premium-from-june-1-335179-2022-05-26",
+        "also": "https://business-standard.com/finance/insurance/govt-proposes-rates-for-third-party-motor-insurance-premium-for-fy24-123062100001_1.html"
+      }
     }
   ]
 }

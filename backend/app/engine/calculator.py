@@ -23,7 +23,7 @@ from app.engine.classifier import classify_item
 from app.engine.text import matching_terms, significant_words
 from app.engine.cover import for_patient, pre_existing_for, usable_cover
 from app.engine.waiting import check_waiting
-from app.extraction.parsing import inr
+from app.money import inr
 from app.models import (
     BillCategory,
     ClaimInput,

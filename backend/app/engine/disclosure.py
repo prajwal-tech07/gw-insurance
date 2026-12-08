@@ -238,7 +238,8 @@ def check_disclosure(inp: DisclosureInput, plan: Plan | None = None, today: date
     record, digest = _record(inp, plan, advice, today, moratorium_from)
     return DisclosureResult(advice=advice, warnings=warnings, decisions=decisions, plan_name=plan.name if plan else None,
                             lookback_months=lookback, lookback_from=lookback_from, ped_covered_from=ped_covered_from,
-                            moratorium_from=moratorium_from, moratorium_note=moratorium_note, checklist=checklist,
+                            moratorium_from=moratorium_from, moratorium_note=moratorium_note,
+                            moratorium_rule_ids=mora_ids, checklist=checklist,
                             record=record, record_hash=digest)
 
 

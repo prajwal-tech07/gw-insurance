@@ -12,7 +12,7 @@ from datetime import date, timedelta
 from app.engine.calculator import calculate_claim, per_day_limit
 from app.engine.cover import cover_layers
 from app.engine.dates import add_months
-from app.extraction.parsing import inr
+from app.money import inr
 from app.models import (
     BillCategory,
     BillItem,

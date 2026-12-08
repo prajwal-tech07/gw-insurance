@@ -1,8 +1,18 @@
+"""The API end to end: buying a policy, changing it when life changes, renewing it, and the insurer's book."""
+
+from datetime import date, timedelta
+
 import pytest
 from fastapi.testclient import TestClient
 
+from app import db
+from app.engine.updates import issue
 from app.main import app
-from app.samples import SAMPLE_BILL, SAMPLE_PARTIAL_LETTER, demo_policy_pdf
+from app.models import BuyProductInput
+from app.products.catalogue import get_product
+from tests.factories import policy
+
+TODAY = date.today()
 
 
 @pytest.fixture(scope="module")
@@ -10,150 +20,184 @@ def client():
     return TestClient(app)
 
 
-@pytest.fixture(scope="module")
-def saved_terms(client):
-    r = client.post("/api/policies/extract", files={"file": ("policy.pdf", demo_policy_pdf(), "application/pdf")},
-                    data={"use_ai": "true"})
+def home_proposal(**overrides):
+    body = {"holder": "Test Holder", "start": str(TODAY),
+            "risk": {"city": "Nagpur", "built_up_sqft": 1000, "construction": "standard", "year_built": 2015,
+                     "hazard_zone": "low", "contents_value": 300_000},
+            "cover": {"addons": ["inflation"]}}
+    body.update(overrides)
+    return body
+
+
+def test_health_rules_and_alerts(client):
+    assert client.get("/api/health").json() == {"status": "ok", "version": "2.0.0"}
+    ids = {r["id"] for r in client.get("/api/rules").json()}
+    assert {"GST-LIFE", "MOTOR-NCB", "MOTOR-IDV", "MOTOR-TP", "PED-DEF-36"} <= ids
+    assert isinstance(client.get("/api/alerts").json(), list)
+
+
+def test_products(client):
+    products = client.get("/api/products").json()
+    assert len(products) == 10
+    assert [p["id"] for p in products][:7] == ["home-shield", "renters-shield", "car-secure", "bike-secure",
+                                               "term-life", "accident-guard", "travel-safe"]
+    home = client.get("/api/products/home-shield").json()
+    assert any(e["key"] == "renovation" for e in home["events"])
+    health = next(p for p in products if p["line"] == "health")
+    assert client.get(f"/api/products/{health['id']}").json()["plan_id"] == health["plan_id"]
+    assert client.get("/api/products/pet-insurance").status_code == 404
+
+
+def test_quote_shows_every_step_and_refuses_backdating(client):
+    q = client.post("/api/products/home-shield/quote", json=home_proposal())
+    assert q.status_code == 200, q.text
+    body = q.json()
+    assert body["decision"] == "accept" and body["steps"][-1]["amount"] == body["total"]
+    yesterday = str(TODAY - timedelta(days=1))
+    assert client.post("/api/products/home-shield/quote", json=home_proposal(start=yesterday)).status_code == 400
+    bad = client.post("/api/products/car-secure/quote", json={"start": str(TODAY), "risk": {"engine_cc": 1197}})
+    assert bad.status_code == 400 and "Make and model" in bad.json()["detail"]
+
+
+def test_buy_issues_version_one_with_a_schedule(client):
+    r = client.post("/api/products/home-shield/buy", json=home_proposal())
     assert r.status_code == 200, r.text
-    body = r.json()
-    assert body["method"] == "rules"  # AI is disabled in tests
-    saved = client.post("/api/policies", json={"name": "Sample policy", "terms": body["terms"]})
-    assert saved.status_code == 200
-    return saved.json()
+    issued = r.json()
+    p = issued["policy"]
+    assert p["number"] == f"HS-{TODAY.year}-{p['id']:06d}" and p["version"] == 1
+    assert "POLICY SCHEDULE" in issued["document"] and p["number"] in issued["document"]
+    versions = client.get(f"/api/customer-policies/{p['id']}/versions").json()
+    assert [(v["version"], v["kind"]) for v in versions] == [(1, "issued")]
+    assert client.post("/api/products/home-shield/buy", json=home_proposal(holder="")).status_code == 422
 
 
-def test_health_and_reference_data(client):
-    health = client.get("/api/health").json()
-    assert health["status"] == "ok" and health["ai_enabled"] is False
-    assert len(client.get("/api/rules").json()) >= 15
-    assert len(client.get("/api/irdai-lists").json()["items"]) == 146
-    assert client.get("/api/checklist").json()["discharge"]
-    pdf = client.get("/api/samples/policy.pdf")
-    assert pdf.status_code == 200 and pdf.content[:4] == b"%PDF"
-    assert "Room Rent" in client.get("/api/samples/bill").json()["text"]
-    assert client.get("/api/samples/nope").status_code == 404
+def test_a_proposal_an_underwriter_must_see_is_not_issued(client):
+    before = len(client.get("/api/customer-policies").json())
+    proposal = {"holder": "Big Cover", "start": str(TODAY),
+                "risk": {"birth_date": "1994-05-01", "annual_income": 1_000_000, "occupation_class": 1},
+                "cover": {"sum_assured": 50_000_000, "cover_to_age": 60}}
+    r = client.post("/api/products/term-life/buy", json=proposal)
+    assert r.status_code == 409 and "underwriter" in r.json()["detail"]
+    assert len(client.get("/api/customer-policies").json()) == before
+    with db.connect() as conn:  # no half-made policy is left behind
+        assert conn.execute("SELECT COUNT(*) FROM customer_policies WHERE data_json = ?", (db.EMPTY,)).fetchone()[0] == 0
 
 
-def test_policy_crud(client, saved_terms):
-    pid = saved_terms["id"]
-    assert saved_terms["terms"]["sum_insured"] == 500000
-    assert any(p["id"] == pid for p in client.get("/api/policies").json())
-    terms = saved_terms["terms"] | {"copay_percent": 20}
-    updated = client.put(f"/api/policies/{pid}", json={"name": "Renamed", "terms": terms}).json()
-    assert updated["name"] == "Renamed" and updated["terms"]["copay_percent"] == 20
-    client.put(f"/api/policies/{pid}", json={"name": "Sample policy", "terms": saved_terms["terms"]})
+def test_update_a_sample_home_after_a_renovation(client):
+    created = client.post("/api/customer-policies/sample", json={"product_id": "home-shield"})
+    assert created.status_code == 200, created.text
+    home = created.json()
+    assert home["holder"] == "Anita Rao" and home["version"] == 6  # issued 5 years ago, renewed 5 times
+    example = next(e for e in get_product("home-shield").events if e.key == "renovation").example
+    req = {"event": "renovation", "on": str(TODAY), "inputs": example}
+
+    a = client.post(f"/api/customer-policies/{home['id']}/assess", json=req).json()
+    assert a["decision"] == "inspect" and a["after"]["total"] > a["before"]["total"] and a["payable_now"] > 0
+    assert a["claim_example"]["with_update"] > a["claim_example"]["without_update"]
+    assert client.get(f"/api/customer-policies/{home['id']}").json()["version"] == 6  # assessing saves nothing
+
+    applied = client.post(f"/api/customer-policies/{home['id']}/apply", json=req)
+    assert applied.status_code == 200, applied.text
+    out = applied.json()
+    assert out["endorsement_number"] == f"{home['number']}-E07"
+    assert out["policy"]["version"] == 7 and out["policy"]["cover"]["building_si"] == a["new_cover"]["building_si"]
+    assert out["policy"]["conditions"] == a["conditions"]
+    assert "ENDORSEMENT" in out["document"]
+    kinds = [v["kind"] for v in client.get(f"/api/customer-policies/{home['id']}/versions").json()]
+    assert kinds == ["issued"] + ["renewal"] * 5 + ["endorsement"]
+
+    earlier = {"event": "vacancy", "on": str(TODAY - timedelta(days=1)), "inputs": {"vacant_days": 40}}
+    if TODAY - timedelta(days=1) >= date.fromisoformat(home["period_start"]):
+        r = client.post(f"/api/customer-policies/{home['id']}/assess", json=earlier)
+        assert r.status_code == 400 and "last change" in r.json()["detail"]
+
+
+def test_a_declined_change_is_not_applied(client):
+    car = client.post("/api/customer-policies/sample", json={"product_id": "car-secure"}).json()
+    r = client.post(f"/api/customer-policies/{car['id']}/apply", json={"event": "commercial_use", "on": str(TODAY)})
+    assert r.status_code == 409 and "commercial" in r.json()["detail"]
+    assert client.get(f"/api/customer-policies/{car['id']}").json()["version"] == car["version"]
+    unknown = client.post(f"/api/customer-policies/{car['id']}/assess", json={"event": "nope", "on": str(TODAY)})
+    assert unknown.status_code == 400
+
+
+def test_renewal_preview_any_time_and_renewal_in_the_window(client):
+    life = client.post("/api/customer-policies/sample", json={"product_id": "term-life"}).json()
+    early = client.post(f"/api/customer-policies/{life['id']}/renew", json={})
+    assert early.status_code == 400 and "Renewal opens" in early.json()["detail"]
+    preview = client.post(f"/api/customer-policies/{life['id']}/renew", json={"preview": True})
+    assert preview.status_code == 200 and preview.json()["policy"]["version"] == life["version"] + 1
+    assert client.get(f"/api/customer-policies/{life['id']}").json()["version"] == life["version"]  # not saved
+
+    # a policy that ends within 60 days: issued by the engine 11 months ago and stored as the API would store it
+    start = TODAY - timedelta(days=330)
+    policy_id, number = db.reserve_customer_policy("HS", start.year)
+    body = home_proposal(start=str(start))
+    pol, version, _ = issue(get_product("home-shield"), BuyProductInput(**body), number, start)
+    db.save_customer_policy(pol.model_copy(update={"id": policy_id}), [version], 0)
+    renewed = client.post(f"/api/customer-policies/{policy_id}/renew", json={"claimed": False})
+    assert renewed.status_code == 200, renewed.text
+    new = renewed.json()["policy"]
+    assert new["version"] == 2 and new["claim_free_years"] == 1
+    assert date.fromisoformat(new["period_start"]) == date.fromisoformat(pol.period_end.isoformat()) + timedelta(days=1)
+    numbers = [v["number"] for v in client.get(f"/api/customer-policies/{policy_id}/versions").json()]
+    assert numbers == [number, f"{number}-R{new['period_start'][:4]}"]
+
+
+def test_travel_cancellation_and_delete(client):
+    trip = client.post("/api/customer-policies/sample", json={"product_id": "travel-safe"}).json()
+    r = client.post(f"/api/customer-policies/{trip['id']}/apply", json={"event": "cancel_trip", "on": str(TODAY)})
+    assert r.status_code == 200 and r.json()["policy"]["status"] == "cancelled"
+    assert r.json()["assessment"]["payable_now"] == -(trip["premium"] - 250)
+    assert client.post(f"/api/customer-policies/{trip['id']}/renew", json={"preview": True}).status_code == 400
+    assert client.delete(f"/api/customer-policies/{trip['id']}").status_code == 200
+    assert client.get(f"/api/customer-policies/{trip['id']}").status_code == 404
+    assert client.get(f"/api/customer-policies/{trip['id']}/versions").status_code == 404
+    assert client.delete(f"/api/customer-policies/{trip['id']}").status_code == 404
+
+
+def test_book_and_story(client):
+    client.post("/api/customer-policies/sample", json={"product_id": "bike-secure"})
+    book = client.get("/api/book").json()
+    in_force = [p for p in client.get("/api/customer-policies").json() if p["status"] == "in_force"]
+    assert book["policies"] == len(in_force)
+    assert book["premium"] == pytest.approx(sum(p["premium"] for p in in_force))
+    assert book["changes"] >= 1 and book["recent"]
+    story = client.get("/api/stories/home-renovation").json()
+    assert story["steps"][0]["title"] == "Anita buys Home Shield" and len(story["lessons"]) == 5
+
+
+def test_a_stale_change_is_refused():
+    car_id, number = db.reserve_customer_policy("CS", TODAY.year)
+    proposal = BuyProductInput(holder="X", start=TODAY, risk={
+        "make_model": "Test", "fuel": "petrol", "engine_cc": 1197, "purchase_date": str(TODAY),
+        "ex_showroom": 600_000})
+    pol, version, _ = issue(get_product("car-secure"), proposal, number, TODAY)
+    saved = db.save_customer_policy(pol.model_copy(update={"id": car_id}), [version], 0)
+    changed = saved.model_copy(update={"version": 2})
+    with pytest.raises(ValueError, match="changed meanwhile"):
+        db.save_customer_policy(changed, [], expected_version=5)
+    assert db.get_customer_policy(car_id).version == 1
+
+
+def test_health_policy_crud_and_unreadable_rows(client):
+    terms = policy().model_dump(mode="json")
+    created = client.post("/api/policies", json={"name": "Family health", "terms": terms}).json()
+    pid = created["id"]
+    updated = client.put(f"/api/policies/{pid}", json={"name": "Renamed", "terms": terms | {"copay_percent": 20}})
+    assert updated.json()["name"] == "Renamed" and updated.json()["terms"]["copay_percent"] == 20
     assert client.get("/api/policies/99999").status_code == 404
-
-
-def test_estimate_and_calculate(client, saved_terms):
-    terms = saved_terms["terms"]
-    est = client.post("/api/estimate", json={
-        "terms": terms, "admission_date": "2026-09-10", "patient_age": 45, "diagnosis": "appendicitis",
-        "room_days": 3, "room_options": [{"name": "Single AC", "rent_per_day": 6000},
-                                         {"name": "Twin sharing", "rent_per_day": 4500}],
-        "items": [{"description": "Surgeon fees", "amount": 50000}, {"description": "Pharmacy", "amount": 30000}],
-    })
-    assert est.status_code == 200, est.text
-    assert est.json()["recommended"] == "Twin sharing"
-
-    parsed = client.post("/api/bills/parse-text", json={"text": SAMPLE_BILL}).json()
-    assert parsed["total"] == 153900 and len(parsed["items"]) == 13
-    calc = client.post("/api/claims/calculate", json={"terms": terms, "claim": {
-        "admission_date": "2026-09-11", "patient_age": 45, "diagnosis": "appendicitis", "room_days": 3,
-        "items": [{"description": i["description"], "amount": i["amount"]} for i in parsed["items"]]}})
-    assert calc.status_code == 200
-    result = calc.json()
-    assert result["proportion_applied"] == pytest.approx(0.8333, abs=1e-4)
-    assert 0 < result["insurer_pays"] < result["total_billed"]
-
-    file_parse = client.post("/api/bills/parse", files={"file": ("bill.txt", SAMPLE_BILL.encode(), "text/plain")})
-    assert file_parse.json()["total"] == 153900
-
-
-def test_waiting_periods_endpoint(client, saved_terms):
-    r = client.post("/api/waiting-periods", json={"terms": saved_terms["terms"], "admission_date": "2023-01-10",
-                                                  "diagnosis": "cataract"})
-    statuses = {s["name"]: s["status"] for s in r.json()}
-    assert statuses["Specific disease waiting period (cataract)"] == "blocked"
-
-
-def test_optimizer_endpoint_and_value_error(client, saved_terms):
-    terms = saved_terms["terms"]
-    claim = {"admission_date": "2026-09-11", "room_days": 0, "items": [{"description": "Surgery charges", "amount": 100000}]}
-    ok = client.post("/api/optimize", json={"policies": [{"label": "A", "terms": terms},
-                                                         {"label": "B", "terms": terms}], "claim": claim})
-    assert ok.status_code == 200
-    # Age unknown, so the 10% co-pay is applied: A pays 90,000; the unpaid 10,000 goes to B,
-    # which applies its own 10% co-pay and pays 9,000.
-    assert [p["pays"] for p in ok.json()["best"]["payouts"]] == [90000, 9000]
-    assert ok.json()["best"]["out_of_pocket"] == 1000
-    dup = client.post("/api/optimize", json={"policies": [{"label": "A", "terms": terms},
-                                                          {"label": "A", "terms": terms}], "claim": claim})
-    assert dup.status_code == 400 and "different name" in dup.json()["detail"]
-
-
-def test_rejection_draft_and_tracker(client, saved_terms):
-    analysis = client.post("/api/rejections/analyze", json={
-        "letter_text": SAMPLE_PARTIAL_LETTER, "terms": saved_terms["terms"], "admission_date": "2026-09-11",
-        "claimed_amount": 153900, "settled_amount": 112400}).json()
-    assert analysis["case_strength"] == "strong"
-    letter = client.post("/api/rejections/read-letter",
-                         files={"file": ("letter.txt", SAMPLE_PARTIAL_LETTER.encode(), "text/plain")}).json()
-    assert "Proportionate deduction" in letter["text"]
-
-    drafted = client.post("/api/complaints/draft", json={
-        "complainant_name": "A. Sample", "insurer": "Suraksha Sample General Insurance Co. Ltd.",
-        "policy_number": "SAMPLE/HS/000123", "claimed_amount": 153900, "paid_amount": 112400,
-        "findings": analysis["findings"]}).json()
-    assert drafted["amount_disputed"] == 41500 and "Grievance Redressal Officer" in drafted["insurer_letter"]
-
-    created = client.post("/api/complaints", json={"title": "Room rent cut", "insurer": "Sample",
-                                                   "amount_disputed": 41500, "grievance_filed_on": "2026-10-01"}).json()
-    cid = created["id"]
-    assert len(created["deadlines"]) == 3 and created["next_action"]
-    updated = client.put(f"/api/complaints/{cid}", json=created | {"insurer_outcome": "rejected",
-                                                                  "insurer_reply_on": "2026-10-10"}).json()
-    assert "Ombudsman" in updated["next_action"]
-    assert any(c["id"] == cid for c in client.get("/api/complaints").json())
-    assert client.delete(f"/api/complaints/{cid}").status_code == 200
-    assert client.delete(f"/api/complaints/{cid}").status_code == 404
-
-
-def test_precedents_endpoints(client):
-    assert len(client.get("/api/precedents/all").json()) >= 12
-    r = client.get("/api/precedents", params={"q": "diabetes not disclosed", "reason": "pre_existing_non_disclosure"}).json()
-    assert r["matches"] and r["similar_cases"] >= 1
-
-
-def test_upload_errors(client):
-    assert client.post("/api/policies/extract", files={"file": ("x.pdf", b"", "application/pdf")}).status_code == 400
-    bad_pdf = client.post("/api/policies/extract", files={"file": ("x.pdf", b"%PDF-broken", "application/pdf")})
-    assert bad_pdf.status_code == 400 and "Could not open the PDF" in bad_pdf.json()["detail"]
-    photo = client.post("/api/bills/parse", files={"file": ("bill.jpg", b"\xff\xd8\xff", "image/jpeg")})
-    assert photo.status_code == 400 and "Tesseract" in photo.json()["detail"]
-
-
-def test_delete_policy(client):
-    created = client.post("/api/policies", json={"name": "Temp", "terms": {"sum_insured": 100000}}).json()
-    assert client.delete(f"/api/policies/{created['id']}").status_code == 200
-    assert client.delete(f"/api/policies/{created['id']}").status_code == 404
-
-
-def test_one_unreadable_saved_row_does_not_break_the_list(client, saved_terms):
-    from app.db import connect
-    with connect() as conn:
+    minimal = client.post("/api/policies", json={"name": "Old", "terms": {"sum_insured": 200000}}).json()
+    assert minimal["terms"]["premium_mode"] == "yearly"  # rows saved by older versions still load
+    with db.connect() as conn:
         conn.execute("INSERT INTO policies (name, terms_json, created_at, updated_at) VALUES (?, ?, ?, ?)",
                      ("Broken", '{"sum_insured": "not a number"}', "2026-01-01", "2026-01-01"))
-    r = client.get("/api/policies")
-    assert r.status_code == 200
-    names = [p["name"] for p in r.json()]
-    assert "Sample policy" in names and "Broken" not in names
-    with connect() as conn:
-        conn.execute("DELETE FROM policies WHERE name = 'Broken'")
-
-
-def test_bill_parse_reports_discount(client):
-    r = client.post("/api/bills/parse-text", json={"text": "Surgeon fees 50,000\nLess: Discount 5,000\nPharmacy 10,000"})
-    body = r.json()
-    assert body["discount"] == 5000 and body["total"] == 60000
-    assert any("discount" in w for w in body["warnings"])
+        conn.execute("INSERT INTO customer_policies (version, data_json, created_at, updated_at) VALUES (1, ?, ?, ?)",
+                     ('{"product_id": 5}', "2026-01-01", "2026-01-01"))
+    names = [p["name"] for p in client.get("/api/policies").json()]
+    assert "Renamed" in names and "Broken" not in names
+    assert client.get("/api/customer-policies").status_code == 200
+    assert client.get("/api/book").status_code == 200
+    for p in (pid, minimal["id"]):
+        assert client.delete(f"/api/policies/{p}").status_code == 200
+    assert client.delete(f"/api/policies/{pid}").status_code == 404

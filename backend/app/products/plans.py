@@ -8,7 +8,7 @@ in India are commonly priced.
 
 from app.models import AddOn, AgeBand, Plan, PolicyTerms, RoomLimit, SiFactor, UnderwritingRule, WaitingPeriods
 
-INSURER = "Demo Health Insurance (fictional)"
+INSURER = "Saathi Insurance (fictional)"
 
 STANDARD_EXCLUSIONS = [
     "Cosmetic or plastic surgery",

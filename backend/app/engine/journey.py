@@ -14,7 +14,7 @@ from app.engine.dates import add_months
 from app.engine.eligibility import check_eligibility
 from app.engine.endorse import _quote_total, endorse
 from app.engine.premium import issue_policy
-from app.extraction.parsing import inr
+from app.money import inr
 from app.models import (AdequacyInput, BillCategory, BillItem, ClaimInput, EligibilityInput, EndorsementRequest, Journey,
                         JourneyStep, Member, MemberCondition, Plan, PolicyTerms, QuoteInput)
 

@@ -1,7 +1,7 @@
-"""SQLite storage for saved policies and their versions, plans, complaint trackers, post-hospitalisation bills
-and court cases.
+"""SQLite storage: customers' policies and every version of them, the health plans and health policies.
 
-Uploaded documents are never stored: only the policy terms the user confirms.
+Tables from older versions of the app (complaints, post-hospitalisation trackers, court cases) are left in place in an
+existing database but are no longer created or read.
 """
 
 import logging
@@ -13,7 +13,7 @@ from datetime import date, datetime
 from pydantic import ValidationError
 
 from app.config import db_path
-from app.models import Case, ComplaintData, Plan, PolicyTerms, PolicyVersion, PostHospData, SavedPolicy
+from app.models import CustomerPolicy, CustomerVersion, Plan, PolicyTerms, PolicyVersion, SavedPolicy
 
 log = logging.getLogger(__name__)
 
@@ -22,18 +22,6 @@ CREATE TABLE IF NOT EXISTS policies (
     id INTEGER PRIMARY KEY AUTOINCREMENT,
     name TEXT NOT NULL,
     terms_json TEXT NOT NULL,
-    created_at TEXT NOT NULL,
-    updated_at TEXT NOT NULL
-);
-CREATE TABLE IF NOT EXISTS complaints (
-    id INTEGER PRIMARY KEY AUTOINCREMENT,
-    data_json TEXT NOT NULL,
-    created_at TEXT NOT NULL,
-    updated_at TEXT NOT NULL
-);
-CREATE TABLE IF NOT EXISTS post_hosp (
-    id INTEGER PRIMARY KEY AUTOINCREMENT,
-    data_json TEXT NOT NULL,
     created_at TEXT NOT NULL,
     updated_at TEXT NOT NULL
 );
@@ -53,10 +41,19 @@ CREATE TABLE IF NOT EXISTS policy_versions (
     created_at TEXT NOT NULL,
     PRIMARY KEY (policy_id, version)
 );
-CREATE TABLE IF NOT EXISTS cases (
-    id TEXT PRIMARY KEY,
+CREATE TABLE IF NOT EXISTS customer_policies (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    version INTEGER NOT NULL DEFAULT 0,
     data_json TEXT NOT NULL,
-    source TEXT NOT NULL
+    created_at TEXT NOT NULL,
+    updated_at TEXT NOT NULL
+);
+CREATE TABLE IF NOT EXISTS customer_versions (
+    policy_id INTEGER NOT NULL,
+    version INTEGER NOT NULL,
+    data_json TEXT NOT NULL,
+    created_at TEXT NOT NULL,
+    PRIMARY KEY (policy_id, version)
 );
 """
 
@@ -207,80 +204,72 @@ def reset_plans() -> list[Plan]:
     return list_plans()
 
 
-# ---------------------------------------------------------------- complaints
+# ---------------------------------------------------------------- customers' policies (every line of business)
 
-def create_complaint(data: ComplaintData) -> int:
+EMPTY = "{}"  # a reserved row whose policy is still being made
+
+
+def reserve_customer_policy(prefix: str, year: int) -> tuple[int, str]:
+    """An id and policy number for a policy about to be issued (the number is printed on its documents)."""
     now = _now()
     with connect() as conn:
-        cur = conn.execute("INSERT INTO complaints (data_json, created_at, updated_at) VALUES (?, ?, ?)",
-                           (data.model_dump_json(), now, now))
-        return int(cur.lastrowid)
+        cur = conn.execute("INSERT INTO customer_policies (version, data_json, created_at, updated_at) VALUES (0, ?, ?, ?)",
+                           (EMPTY, now, now))
+        policy_id = int(cur.lastrowid)
+    return policy_id, f"{prefix}-{year}-{policy_id:06d}"
 
 
-def list_complaints() -> list[tuple[int, ComplaintData]]:
-    with connect() as conn:
-        rows = conn.execute("SELECT * FROM complaints ORDER BY id DESC").fetchall()
-    return _readable(rows, lambda r: (r["id"], ComplaintData.model_validate_json(r["data_json"])))
+def _customer(row: sqlite3.Row) -> CustomerPolicy:
+    policy = CustomerPolicy.model_validate_json(row["data_json"])
+    return policy.model_copy(update={"id": row["id"], "created_at": row["created_at"], "updated_at": row["updated_at"]})
 
 
-def get_complaint(complaint_id: int) -> ComplaintData | None:
-    with connect() as conn:
-        row = conn.execute("SELECT * FROM complaints WHERE id = ?", (complaint_id,)).fetchone()
-    return ComplaintData.model_validate_json(row["data_json"]) if row else None
-
-
-def update_complaint(complaint_id: int, data: ComplaintData) -> bool:
-    with connect() as conn:
-        cur = conn.execute("UPDATE complaints SET data_json = ?, updated_at = ? WHERE id = ?",
-                           (data.model_dump_json(), _now(), complaint_id))
-        return cur.rowcount > 0
-
-
-def delete_complaint(complaint_id: int) -> bool:
-    with connect() as conn:
-        return conn.execute("DELETE FROM complaints WHERE id = ?", (complaint_id,)).rowcount > 0
-
-
-# ---------------------------------------------------------------- cases
-
-def upsert_cases(cases: list[Case], source: str) -> int:
-    with connect() as conn:
-        conn.executemany(
-            "INSERT INTO cases (id, data_json, source) VALUES (?, ?, ?) "
-            "ON CONFLICT(id) DO UPDATE SET data_json = excluded.data_json, source = excluded.source",
-            [(c.id, c.model_dump_json(), source) for c in cases])
-    return len(cases)
-
-
-def list_cases() -> list[Case]:
-    with connect() as conn:
-        rows = conn.execute("SELECT id, data_json FROM cases ORDER BY id").fetchall()
-    return _readable(rows, lambda r: Case.model_validate_json(r["data_json"]))
-
-
-# ---------------------------------------------------------------- post-hospitalisation bill trackers
-
-def create_post_hosp(data: PostHospData) -> int:
+def save_customer_policy(policy: CustomerPolicy, versions: list[CustomerVersion], expected_version: int) -> CustomerPolicy:
+    """Write the policy and its new versions together. `expected_version` is the version it was changed from (0 for a
+    new policy): if someone else changed it meanwhile, nothing is written."""
     now = _now()
     with connect() as conn:
-        cur = conn.execute("INSERT INTO post_hosp (data_json, created_at, updated_at) VALUES (?, ?, ?)",
-                           (data.model_dump_json(), now, now))
-        return int(cur.lastrowid)
+        cur = conn.execute("UPDATE customer_policies SET version = ?, data_json = ?, updated_at = ? WHERE id = ? AND "
+                           "version = ?", (policy.version, policy.model_dump_json(exclude={"created_at", "updated_at"}),
+                                           now, policy.id, expected_version))
+        if cur.rowcount == 0:
+            raise ValueError("This policy was changed meanwhile. Reload it and try again.")
+        conn.executemany("INSERT INTO customer_versions (policy_id, version, data_json, created_at) VALUES (?, ?, ?, ?)",
+                         [(policy.id, v.version, v.model_dump_json(exclude={"created_at"}), now) for v in versions])
+        row = conn.execute("SELECT * FROM customer_policies WHERE id = ?", (policy.id,)).fetchone()
+    return _customer(row)
 
 
-def list_post_hosp() -> list[tuple[int, PostHospData]]:
+def get_customer_policy(policy_id: int) -> CustomerPolicy | None:
     with connect() as conn:
-        rows = conn.execute("SELECT * FROM post_hosp ORDER BY id DESC").fetchall()
-    return _readable(rows, lambda r: (r["id"], PostHospData.model_validate_json(r["data_json"])))
+        row = conn.execute("SELECT * FROM customer_policies WHERE id = ? AND data_json != ?", (policy_id, EMPTY)).fetchone()
+    return _customer(row) if row else None
 
 
-def update_post_hosp(tracker_id: int, data: PostHospData) -> bool:
+def list_customer_policies() -> list[CustomerPolicy]:
     with connect() as conn:
-        cur = conn.execute("UPDATE post_hosp SET data_json = ?, updated_at = ? WHERE id = ?",
-                           (data.model_dump_json(), _now(), tracker_id))
-        return cur.rowcount > 0
+        rows = conn.execute("SELECT * FROM customer_policies WHERE data_json != ? ORDER BY updated_at DESC, id DESC",
+                            (EMPTY,)).fetchall()
+    return _readable(rows, _customer)
 
 
-def delete_post_hosp(tracker_id: int) -> bool:
+def delete_customer_policy(policy_id: int) -> bool:
     with connect() as conn:
-        return conn.execute("DELETE FROM post_hosp WHERE id = ?", (tracker_id,)).rowcount > 0
+        conn.execute("DELETE FROM customer_versions WHERE policy_id = ?", (policy_id,))
+        return conn.execute("DELETE FROM customer_policies WHERE id = ?", (policy_id,)).rowcount > 0
+
+
+def _customer_version(row: sqlite3.Row) -> CustomerVersion:
+    return CustomerVersion.model_validate_json(row["data_json"]).model_copy(update={"created_at": row["created_at"]})
+
+
+def list_customer_versions(policy_id: int) -> list[CustomerVersion]:
+    with connect() as conn:
+        rows = conn.execute("SELECT * FROM customer_versions WHERE policy_id = ? ORDER BY version", (policy_id,)).fetchall()
+    return _readable(rows, _customer_version)
+
+
+def all_customer_versions() -> list[tuple[int, CustomerVersion]]:
+    with connect() as conn:
+        rows = conn.execute("SELECT * FROM customer_versions ORDER BY policy_id, version").fetchall()
+    return _readable(rows, lambda r: (r["policy_id"], _customer_version(r)))

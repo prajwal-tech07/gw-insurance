@@ -138,7 +138,7 @@ function DisclosureView({ r }: { r: DisclosureResult }) {
       <ul className="plain">
         <li>Look-back period: illnesses found or treated since <strong>{niceDate(r.lookback_from)}</strong> ({r.lookback_months} months) are pre-existing.</li>
         {r.ped_covered_from && <li>Declared pre-existing illnesses are covered from <strong>{niceDate(r.ped_covered_from)}</strong> under {r.plan_name}.</li>}
-        {r.moratorium_from && <li><strong>{niceDate(r.moratorium_from)}</strong>: {r.moratorium_note} <RuleRefs ids={["MORA-60"]} /></li>}
+        {r.moratorium_from && <li><strong>{niceDate(r.moratorium_from)}</strong>: {r.moratorium_note} <RuleRefs ids={r.moratorium_rule_ids} /></li>}
       </ul>
       <h4>Before you sign</h4>
       <ol>{r.checklist.map((c, i) => <li key={i}>{c}</li>)}</ol>

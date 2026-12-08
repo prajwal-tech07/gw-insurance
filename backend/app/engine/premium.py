@@ -10,7 +10,7 @@ from datetime import date, timedelta
 from app.engine.changes import copay_text, room_text
 from app.engine.cover import age_on
 from app.engine.dates import add_months
-from app.extraction.parsing import inr
+from app.money import inr
 from app.models import Member, MemberQuote, Note, Plan, PolicyTerms, PremiumStep, Quote, QuoteInput, UnderwritingRule
 from app.rules import rule_for
 

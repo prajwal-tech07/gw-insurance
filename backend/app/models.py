@@ -2,7 +2,7 @@
 
 from datetime import date
 from enum import Enum
-from typing import Literal
+from typing import Any, Literal
 
 from pydantic import BaseModel, Field, model_validator
 
@@ -130,33 +130,6 @@ class PolicyTerms(BaseModel):
     annual_premium: float | None = Field(default=None, ge=0)
 
 
-class BenefitInfo(BaseModel):
-    key: str
-    name: str
-    what: str
-    how_to_use: str
-    resets_yearly: bool
-
-
-class ExtractedField(BaseModel):
-    key: str
-    label: str
-    value: str | None = None
-    confidence: float = 0
-    citation: Citation | None = None
-    source: Literal["rules", "ai", "ai+rules", "not_found"] = "rules"
-    needs_review: bool = True
-    note: str | None = None
-
-
-class ExtractionResult(BaseModel):
-    terms: PolicyTerms
-    fields: list[ExtractedField]
-    pages: int
-    method: str
-    warnings: list[str] = Field(default_factory=list)
-
-
 # ---------------------------------------------------------------- bills
 
 class BillCategory(str, Enum):
@@ -265,221 +238,6 @@ class ClaimResult(BaseModel):
     waiting: list[WaitingStatus]
 
 
-# ---------------------------------------------------------------- estimator
-
-class RoomOption(BaseModel):
-    name: str
-    rent_per_day: float = Field(ge=0)
-
-
-class EstimateInput(BaseModel):
-    terms: PolicyTerms
-    admission_date: date
-    patient_age: int | None = None
-    diagnosis: str = ""
-    is_accident: bool = False
-    is_pre_existing: bool | None = None
-    room_days: int = Field(default=1, ge=0)
-    icu_days: int = Field(default=0, ge=0)
-    icu_rent_per_day: float = Field(default=0, ge=0)
-    hospital_differential_billing: bool = True
-    room_options: list[RoomOption] = Field(min_length=1)
-    # For "single private room" style limits when no room option matches the category's name.
-    eligible_category_rent_per_day: float | None = Field(default=None, ge=0)
-    items: list[BillItem] = Field(default_factory=list)  # every cost except room and ICU rent
-
-
-class OptionResult(BaseModel):
-    option: RoomOption
-    result: ClaimResult
-
-
-class EstimateResult(BaseModel):
-    options: list[OptionResult]
-    recommended: str
-    recommendation: str
-    eligible_room_rent_per_day: float | None
-    waiting: list[WaitingStatus]
-    warnings: list[str]
-    questions: list[str]
-    items_you_pay: list[ItemResult]
-
-
-# ---------------------------------------------------------------- multi-policy optimiser
-
-class PolicyForClaim(BaseModel):
-    label: str
-    terms: PolicyTerms
-    si_already_used: float = Field(default=0, ge=0)
-    deductible_already_met: float = Field(default=0, ge=0)
-    eligible_category_rent_per_day: float | None = Field(default=None, ge=0)  # if this policy's room limit is a category
-
-
-class PolicyPayout(BaseModel):
-    label: str
-    pays: float
-    bonus_lost: float
-
-
-class OrderResult(BaseModel):
-    order: list[str]
-    payouts: list[PolicyPayout]
-    total_paid: float
-    out_of_pocket: float
-    bonus_lost: float
-
-
-class OptimizeInput(BaseModel):
-    policies: list[PolicyForClaim] = Field(min_length=1, max_length=5)
-    claim: ClaimInput
-
-
-class OptimizeResult(BaseModel):
-    total_billed: float
-    best: OrderResult
-    all_orders: list[OrderResult]
-    explanation: list[str]
-    rule_ids: list[str]
-
-
-# ---------------------------------------------------------------- rejection analysis
-
-Verdict = Literal["valid", "questionable", "likely_wrong", "not_sure"]
-
-
-class Finding(BaseModel):
-    reason_code: str
-    reason_label: str
-    evidence: str
-    verdict: Verdict
-    explanation: str
-    what_to_do: str
-    rule_ids: list[str] = Field(default_factory=list)
-
-
-class AnalyzeInput(BaseModel):
-    letter_text: str = Field(min_length=10)
-    terms: PolicyTerms | None = None
-    admission_date: date | None = None
-    claimed_amount: float | None = None
-    settled_amount: float | None = None
-    hospital_differential_billing: bool | None = None
-
-
-# ---------------------------------------------------------------- precedents
-
-class Case(BaseModel):
-    id: str
-    title: str
-    forum: str
-    forum_level: Literal["district", "state", "national"]
-    place: str | None = None
-    decision_date: date | None = None
-    date_note: str | None = None
-    case_number: str | None = None
-    insurer: str
-    policy_type: str
-    reason_codes: list[str]
-    reason_text: str
-    outcome: Literal["policyholder", "insurer", "partly"]
-    claim_amount: float | None = None
-    awarded_amount: float | None = None
-    summary: str
-    reasoning: str
-    source_name: str
-    source_url: str
-    detail_level: Literal["article", "news_summary"] = "article"
-
-
-class PrecedentMatch(BaseModel):
-    case: Case
-    score: float
-
-
-class PrecedentSearchResult(BaseModel):
-    matches: list[PrecedentMatch]
-    total_cases: int
-    similar_cases: int
-    outcome_counts: dict[str, int]
-    policyholder_win_rate: float | None
-    confidence_note: str
-    bias_note: str
-
-
-class AnalysisResult(BaseModel):
-    findings: list[Finding]
-    amounts_found: list[float]
-    clause_cited: bool
-    case_strength: Literal["strong", "moderate", "weak", "unclear"]
-    summary: str
-    precedents: PrecedentSearchResult
-
-
-# ---------------------------------------------------------------- complaints
-
-class DraftInput(BaseModel):
-    complainant_name: str = Field(min_length=1)
-    address: str = ""
-    phone: str = ""
-    email: str = ""
-    insurer: str = Field(min_length=1)
-    policy_number: str = Field(min_length=1)
-    claim_number: str = ""
-    patient_name: str = ""
-    hospital: str = ""
-    admission_date: date | None = None
-    claimed_amount: float = Field(default=0, ge=0)
-    paid_amount: float = Field(default=0, ge=0)
-    rejection_date: date | None = None
-    grievance_filed_on: date | None = None
-    grievance_reference: str = ""
-    findings: list[Finding] = Field(default_factory=list)
-    extra_facts: str = ""
-    polish_with_ai: bool = False
-    disputed_amount: float | None = Field(default=None, ge=0)  # what to ask back, if not claimed minus paid
-
-
-class DraftResult(BaseModel):
-    insurer_letter: str
-    bima_bharosa_text: str
-    ombudsman_text: str
-    amount_disputed: float
-    polished_by_ai: bool
-    notes: list[str]
-
-
-ComplaintStage = Literal["insurer", "bima_bharosa", "ombudsman", "resolved", "closed"]
-
-
-class ComplaintData(BaseModel):
-    title: str = Field(min_length=1)
-    insurer: str = ""
-    policy_number: str = ""
-    claim_number: str = ""
-    amount_disputed: float = Field(default=0, ge=0)
-    grievance_filed_on: date
-    insurer_reply_on: date | None = None
-    insurer_outcome: Literal["none", "rejected", "partial", "resolved"] = "none"
-    bima_bharosa_filed_on: date | None = None
-    ombudsman_filed_on: date | None = None
-    stage: ComplaintStage = "insurer"
-    notes: str = ""
-
-
-class Deadline(BaseModel):
-    label: str
-    due: date
-    days_left: int
-    status: Literal["upcoming", "due_soon", "passed", "done"]
-    rule_ids: list[str] = Field(default_factory=list)
-
-
-class Complaint(ComplaintData):
-    id: int
-    next_action: str
-    deadlines: list[Deadline]
-
-
 # ---------------------------------------------------------------- renewal guard
 
 Tone = Literal["bad", "warn", "info", "good"]
@@ -506,33 +264,7 @@ class RenewalStatus(BaseModel):
     headline: str
     at_stake: list[str]
     notes: list[Note]
-    unused_benefits: list[str]
     premium_check: Note | None = None
-
-
-# ---------------------------------------------------------------- post-hospitalisation bills
-
-class PostHospBill(BaseModel):
-    on: date
-    description: str = Field(min_length=1)
-    amount: float = Field(ge=0)
-
-
-class PostHospData(BaseModel):
-    title: str = Field(min_length=1)
-    discharge_date: date
-    post_days: int = Field(ge=1, le=365)
-    bills: list[PostHospBill] = Field(default_factory=list)
-
-
-class PostHospTracker(PostHospData):
-    id: int
-    window_ends: date
-    days_left: int
-    status: Literal["open", "closing", "closed"]
-    claimable: float
-    outside: list[str]
-    next_step: str
 
 
 # ---------------------------------------------------------------- home alerts
@@ -541,7 +273,7 @@ class Alert(BaseModel):
     level: Tone
     title: str
     text: str
-    tab: Literal["policies", "complaints", "bill"]
+    tab: Literal["policies", "update", "products"]
 
 
 # ---------------------------------------------------------------- policy rules, eligibility, changes
@@ -699,7 +431,7 @@ class Plan(BaseModel):
 
     id: str
     name: str
-    insurer: str = "Demo Health Insurance (fictional)"
+    insurer: str = "Saathi Insurance (fictional)"
     description: str = ""
     terms: PolicyTerms
     base_sum_insured: float = Field(default=500_000, gt=0)
@@ -877,40 +609,6 @@ class Journey(BaseModel):
 
 # ---------------------------------------------------------------- API request bodies
 
-class CalculateInput(BaseModel):
-    terms: PolicyTerms
-    claim: ClaimInput
-
-
-class WaitingInput(BaseModel):
-    terms: PolicyTerms
-    admission_date: date
-    diagnosis: str = ""
-    is_accident: bool = False
-    is_pre_existing: bool | None = None
-
-
-class TextInput(BaseModel):
-    text: str = Field(min_length=1)
-
-
-class ClassifyInput(BaseModel):
-    items: list[BillItem]
-
-
-class ParsedBill(BaseModel):
-    items: list[ClassifiedItem]
-    total: float
-    discount: float = 0  # discount lines found on the bill (not counted as items)
-    skipped: list[str]
-    warnings: list[str]
-    overcharges: list[Issue] = Field(default_factory=list)
-
-
-class LetterText(BaseModel):
-    text: str
-    warnings: list[str]
-
 
 class SavedPolicy(BaseModel):
     id: int
@@ -923,64 +621,6 @@ class SavedPolicy(BaseModel):
 class SavePolicyInput(BaseModel):
     name: str = Field(min_length=1)
     terms: PolicyTerms
-
-
-# ---------------------------------------------------------------- settlement audit
-
-class SettlementDeduction(BaseModel):
-    """One deduction as the insurer listed it in the settlement letter."""
-
-    description: str = ""
-    billed: float | None = Field(default=None, ge=0)
-    amount: float = Field(ge=0)
-    reason: str = ""
-
-
-class ParsedSettlement(BaseModel):
-    claimed_amount: float | None = None
-    paid_amount: float | None = None
-    claim_number: str = ""
-    deductions: list[SettlementDeduction]
-    skipped: list[str] = Field(default_factory=list)
-    warnings: list[str] = Field(default_factory=list)
-
-
-class SettlementAuditInput(BaseModel):
-    terms: PolicyTerms
-    claim: ClaimInput  # the bill lines and the stay, as for Bill check
-    paid_amount: float = Field(ge=0)
-    claimed_amount: float | None = Field(default=None, ge=0)
-    deductions: list[SettlementDeduction] = Field(default_factory=list)
-
-
-class DeductionCheck(BaseModel):
-    description: str
-    reason: str
-    amount: float
-    lines: list[str]  # bill lines the deduction was matched to
-    code: str
-    label: str
-    verdict: Verdict
-    allowed: float | None = None  # what the policy allows to be cut here, when it can be worked out
-    at_stake: float = 0  # what to ask back (after any co-pay)
-    explanation: str
-    what_to_do: str
-    rule_ids: list[str] = Field(default_factory=list)
-
-
-class SettlementAudit(BaseModel):
-    expected: ClaimResult  # what the policy should pay, worked out line by line
-    claimed: float
-    paid: float
-    shortfall: float  # expected payout minus what was paid (0 if paid more)
-    listed: float  # total of the deductions the insurer listed
-    unexplained: float  # claimed - discount - paid - listed
-    likely_wrong: float
-    questionable: float
-    checks: list[DeductionCheck]
-    notes: list[Note]
-    summary: str
-    analysis: AnalysisResult  # the same findings, ready for the complaint letters
 
 
 # ---------------------------------------------------------------- disclosure check
@@ -1042,6 +682,7 @@ class DisclosureResult(BaseModel):
     ped_covered_from: date | None = None
     moratorium_from: date | None = None
     moratorium_note: str
+    moratorium_rule_ids: list[str] = Field(default_factory=list)
     checklist: list[str]
     record: str
     record_hash: str
@@ -1103,3 +744,300 @@ class ContinuityResult(BaseModel):
 
 BuyResult.model_rebuild()
 EndorseSaved.model_rebuild()
+
+
+# ---------------------------------------------------------------- insurer products: every line of business
+
+ProductLine = Literal["home", "motor", "life", "accident", "travel", "health"]
+FieldKind = Literal["money", "number", "text", "select", "bool", "date"]
+# accept: issue or change at once; inspect: approve once an inspection, medical test or valuation is done;
+# refer: an underwriter must decide; decline: the product cannot cover it.
+Decision = Literal["accept", "inspect", "refer", "decline"]
+
+
+class Choice(BaseModel):
+    value: str
+    label: str
+
+
+class FieldSpec(BaseModel):
+    """One question on a proposal or change form; the frontend draws its forms from these."""
+
+    key: str
+    label: str
+    kind: FieldKind
+    hint: str = ""
+    options: list[Choice] = Field(default_factory=list)
+    min: float | None = None
+    max: float | None = None
+    optional: bool = False  # may be left empty: the engine then uses its recommendation
+    default: Any = None  # what a new form starts with (a yes/no question cannot be left empty)
+
+
+class CoverSection(BaseModel):
+    name: str
+    what: str
+
+
+class AddOnSpec(BaseModel):
+    key: str
+    name: str
+    what: str
+    price: str  # how it is priced, in words
+
+
+class ProductEvent(BaseModel):
+    """A change in the customer's life or circumstances that this product handles."""
+
+    key: str
+    title: str
+    what: str
+    fields: list[FieldSpec] = Field(default_factory=list)
+    example: dict[str, Any] = Field(default_factory=dict)  # sample answers for the demo
+
+
+class Product(BaseModel):
+    id: str
+    name: str
+    line: ProductLine
+    insurer: str
+    tagline: str
+    description: str
+    for_whom: str
+    term: str
+    sections: list[CoverSection]
+    addons: list[AddOnSpec] = Field(default_factory=list)
+    exclusions: list[str] = Field(default_factory=list)
+    customer_benefits: list[str]
+    insurer_benefits: list[str]
+    risk_fields: list[FieldSpec] = Field(default_factory=list)
+    cover_fields: list[FieldSpec] = Field(default_factory=list)
+    events: list[ProductEvent] = Field(default_factory=list)
+    gst_percent: float = 18
+    gst_note: str = ""
+    rule_ids: list[str] = Field(default_factory=list)
+    plan_id: str | None = None  # health products are priced and changed by the health plan engine
+    # a filled-in proposal for the demo (the sample customer, buying today)
+    example_holder: str = ""
+    example_risk: dict[str, Any] = Field(default_factory=dict)
+    example_cover: dict[str, Any] = Field(default_factory=dict)
+
+
+class ProductQuoteInput(BaseModel):
+    holder: str = Field(default="", max_length=120)
+    start: date
+    risk: dict[str, Any]
+    cover: dict[str, Any] = Field(default_factory=dict)
+
+
+class BuyProductInput(ProductQuoteInput):
+    holder: str = Field(min_length=1, max_length=120)
+
+
+class SumLine(BaseModel):
+    label: str
+    amount: float
+    note: str = ""
+    unit: Literal["inr", "usd", "days"] = "inr"
+
+
+class Reason(BaseModel):
+    """Why the insurer cannot simply accept: each reason carries its own level."""
+
+    level: Decision
+    text: str
+
+
+class Pricing(BaseModel):
+    product_id: str
+    steps: list[PremiumStep]
+    net: float  # before GST
+    gst_percent: float
+    gst: float
+    total: float
+    sums: list[SumLine]  # what is covered, and for how much
+    decision: Decision  # the worst level among the reasons
+    reasons: list[Reason] = Field(default_factory=list)
+    notes: list[Note] = Field(default_factory=list)
+    cover: dict[str, Any]  # the cover as priced, with recommended amounts filled in
+    period_start: date
+    period_end: date
+
+
+class CustomerPolicy(BaseModel):
+    id: int = 0
+    number: str = ""
+    product_id: str
+    product_name: str
+    line: ProductLine
+    holder: str
+    risk: dict[str, Any]
+    cover: dict[str, Any]
+    inception: date  # first day of continuous cover with us
+    period_start: date
+    period_end: date
+    premium: float  # for the current period, with GST
+    claim_free_years: int = 0
+    version: int = 1
+    status: Literal["in_force", "cancelled"] = "in_force"
+    conditions: list[str] = Field(default_factory=list)
+    created_at: str = ""
+    updated_at: str = ""
+
+
+class CustomerVersion(BaseModel):
+    version: int
+    kind: Literal["issued", "endorsement", "renewal"]
+    number: str  # policy, endorsement or renewal number
+    effective_from: date
+    title: str
+    premium: float  # for the period, with GST
+    charged: float  # paid (+) or refunded (-) for this version
+    risk: dict[str, Any]
+    cover: dict[str, Any]
+    period_start: date
+    period_end: date
+    document: str
+    created_at: str = ""
+
+
+class IssuedPolicy(BaseModel):
+    policy: CustomerPolicy
+    pricing: Pricing
+    document: str
+
+
+class UpdateRequest(BaseModel):
+    event: str
+    on: date  # the day the change takes effect
+    inputs: dict[str, Any] = Field(default_factory=dict)
+    addons: list[str] | None = None  # the add-ons wanted after the change; None = take the recommended ones
+
+
+class FieldChange(BaseModel):
+    label: str
+    before: str
+    after: str
+
+
+class Impact(BaseModel):
+    level: Tone
+    title: str
+    text: str
+    rule_ids: list[str] = Field(default_factory=list)
+
+
+class UpdateAction(BaseModel):
+    kind: Literal["required", "recommended", "removed", "info"]
+    title: str
+    why: str
+    addon: str | None = None
+    chosen: bool = True
+
+
+class ClaimExample(BaseModel):
+    title: str
+    loss: float
+    without_update: float  # what the policy pays if the change is not made
+    with_update: float
+    explanation: str
+
+
+class UpdateAssessment(BaseModel):
+    policy_id: int
+    number: str
+    product_name: str
+    event: str
+    event_title: str
+    effective: date
+    risk_changes: list[FieldChange]
+    cover_changes: list[FieldChange]
+    impacts: list[Impact]
+    actions: list[UpdateAction]
+    before: Pricing
+    after: Pricing
+    annual_change: float  # new premium minus old, for a full period, with GST
+    payable_now: float  # for the rest of this period; negative is a refund
+    days_left: int
+    payable_note: str
+    decision: Decision
+    decision_reason: str
+    documents: list[str]
+    claim_example: ClaimExample | None = None
+    customer_gains: list[str]
+    insurer_gains: list[str]
+    new_risk: dict[str, Any]
+    new_cover: dict[str, Any]
+    new_status: Literal["in_force", "cancelled"] = "in_force"
+    new_product_id: str  # differs from the policy's when the change converts it (a tenant buying a home)
+    new_holder: str  # differs when the policy is transferred (a vehicle sold)
+    conditions: list[str] = Field(default_factory=list)  # added to the policy if approved
+
+
+class UpdateApplied(BaseModel):
+    policy: CustomerPolicy
+    assessment: UpdateAssessment
+    endorsement_number: str
+    document: str
+
+
+class RenewInput(BaseModel):
+    claimed: bool = False  # a claim was made in the period now ending
+    preview: bool = False  # work out the renewal without issuing it (allowed at any time)
+
+
+class RenewalResult(BaseModel):
+    policy: CustomerPolicy
+    before: Pricing
+    after: Pricing
+    changes: list[FieldChange]
+    notes: list[Note]
+    document: str
+
+
+class SampleInput(BaseModel):
+    product_id: str
+
+
+class BookLine(BaseModel):
+    product_id: str
+    product_name: str
+    line: ProductLine
+    policies: int
+    premium: float
+
+
+class BookEvent(BaseModel):
+    number: str
+    holder: str
+    product_name: str
+    kind: str
+    title: str
+    effective: date
+    charged: float
+
+
+class Book(BaseModel):
+    """The insurer's view: what has been sold and changed."""
+
+    policies: int
+    premium: float
+    changes: int
+    lines: list[BookLine]
+    recent: list[BookEvent]
+
+
+class StoryStep(BaseModel):
+    when: date
+    title: str
+    text: str
+    facts: list[SumLine] = Field(default_factory=list)
+    notes: list[Note] = Field(default_factory=list)
+    tone: Tone = "info"
+
+
+class Story(BaseModel):
+    title: str
+    intro: str
+    steps: list[StoryStep]
+    lessons: list[str]

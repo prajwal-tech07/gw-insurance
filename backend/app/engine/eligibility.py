@@ -11,7 +11,7 @@ from app.engine.cover import pre_existing_for, resolve_patient, usable_cover
 from app.engine.renewal import grace_days
 from app.engine.text import matching_terms, significant_words
 from app.engine.waiting import check_waiting
-from app.extraction.parsing import inr
+from app.money import inr
 from app.models import BillCategory, BillItem, ClaimInput, Condition, EligibilityInput, EligibilityResult
 from app.rules import rule_for
 

@@ -110,26 +110,6 @@ export function DownloadButton({ text, filename, label = "Download" }: { text: s
   );
 }
 
-export function ConsentUpload({ accept, onFile, label, busy }: {
-  accept: string; onFile: (f: File) => void; label: string; busy?: boolean;
-}) {
-  const { t } = useApp();
-  const [agreed, setAgreed] = useState(false);
-  return (
-    <div className="upload">
-      <label className="check">
-        <input type="checkbox" checked={agreed} onChange={(e) => setAgreed(e.target.checked)} />
-        <span>{t("consent")}</span>
-      </label>
-      <label className={`button ${!agreed || busy ? "disabled" : ""}`}>
-        {label}
-        <input type="file" accept={accept} disabled={!agreed || busy} hidden
-          onChange={(e) => { const f = e.target.files?.[0]; if (f) onFile(f); e.target.value = ""; }} />
-      </label>
-    </div>
-  );
-}
-
 export function CopyButton({ text }: { text: string }) {
   const [done, setDone] = useState(false);
   return (

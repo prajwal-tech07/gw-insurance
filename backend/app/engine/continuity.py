@@ -16,7 +16,7 @@ from app.engine.cover import age_on
 from app.engine.dates import add_months
 from app.engine.disclosure import as_members
 from app.engine.premium import quote
-from app.extraction.parsing import inr
+from app.money import inr
 from app.models import ContinuityInput, ContinuityOption, ContinuityResult, Note, Plan, QuoteInput, WaitDate
 from app.rules import rule_for
 
